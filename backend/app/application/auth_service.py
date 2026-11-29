@@ -22,3 +22,6 @@ class AuthService:
         if not token:
             raise ValidationError("El token Bearer es obligatorio.")
         return self._auth_gateway.get_user_from_token(token)
+
+    def logout(self, access_token: str) -> None:
+        self._auth_gateway.revoke_session(access_token)

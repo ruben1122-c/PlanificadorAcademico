@@ -6,6 +6,10 @@ class AuthenticationError(DomainError):
     """Raised when credentials or bearer tokens are invalid."""
 
 
+class AgentQuotaError(DomainError):
+    """Raised when a student reaches the agent job quota."""
+
+
 class CourseNotFoundError(DomainError):
     """Raised when a requested course does not exist for the owner."""
 

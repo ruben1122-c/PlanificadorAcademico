@@ -20,6 +20,12 @@ import type {
 export const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000/api/v1"
 ).replace(/\/+$/, "");
+const BROWSER_SESSION_PREFIX = "browser-session:";
+export const SESSION_EXPIRED_EVENT = "planificador:session-expired";
+
+export function browserSessionKey(): string {
+  return BROWSER_SESSION_PREFIX + crypto.randomUUID();
+}
 
 interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -57,6 +63,7 @@ export async function apiRequest<T>(
   options: RequestOptions = {}
 ): Promise<T> {
   const { method = "GET", token = null, body, signal } = options;
+  const browserSession = token?.startsWith(BROWSER_SESSION_PREFIX);
   const headers: Record<string, string> = {};
 
   const isFormData =
@@ -65,7 +72,7 @@ export async function apiRequest<T>(
   if (body !== undefined && !isFormData) {
     headers["Content-Type"] = "application/json";
   }
-  if (token) {
+  if (token && !browserSession) {
     headers["Authorization"] = `Bearer ${token}`;
   }
 
@@ -73,6 +80,7 @@ export async function apiRequest<T>(
     method,
     headers,
     signal,
+    credentials: "include",
     body:
       body === undefined
         ? undefined
@@ -83,6 +91,9 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     const message = await extractErrorMessage(response);
+    if (response.status === 401 && browserSession && !signal?.aborted) {
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: token }));
+    }
     throw new ApiError(message, response.status);
   }
 
@@ -97,15 +108,20 @@ export function deleteCourse(token: string, courseId: string): Promise<void> {
   return apiRequest<void>(`/courses/${encodeURIComponent(courseId)}`, { method: "DELETE", token });
 }
 
-export function login(email: string, password: string): Promise<LoginResponse> {
-  return apiRequest<LoginResponse>("/auth/login", {
+export async function login(email: string, password: string): Promise<LoginResponse> {
+  const user = await apiRequest<User>("/auth/session", {
     method: "POST",
     body: { email, password },
   });
+  return { user };
 }
 
-export function getCurrentUser(token: string): Promise<User> {
-  return apiRequest<User>("/auth/me", { token });
+export function getCurrentUser(signal?: AbortSignal): Promise<User> {
+  return apiRequest<User>("/auth/me", { signal });
+}
+
+export function logout(): Promise<void> {
+  return apiRequest<void>("/auth/session", { method: "DELETE" });
 }
 
 export function listCourses(token: string): Promise<Course[]> {

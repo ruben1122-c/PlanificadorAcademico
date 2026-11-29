@@ -97,3 +97,16 @@ class SupabaseAuthGateway:
         if not isinstance(data, dict):
             raise ExternalServiceError("Respuesta inválida de Supabase Auth.")
         return self._parse_user(data)
+
+    def revoke_session(self, access_token: str) -> None:
+        try:
+            response = httpx.post(
+                f"{self._base_url}/auth/v1/logout",
+                params={"scope": "local"},
+                headers=self._headers(access_token),
+                timeout=5.0,
+            )
+        except httpx.HTTPError as exc:
+            raise ExternalServiceError("No se pudo cerrar la sesión en Supabase Auth.") from exc
+        if response.status_code not in (200, 204, 401, 403):
+            raise ExternalServiceError("No se pudo cerrar la sesión en Supabase Auth.")

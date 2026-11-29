@@ -21,9 +21,13 @@ Valores esperados para ejecución local:
 
 Para usar cursos y sílabos, completa `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `DATABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y `GROQ_API_KEY` en `backend/.env`. Habilita el inicio de sesión por correo y contraseña en Supabase Auth y crea allí las dos cuentas de prueba. Usa una base de desarrollo para aplicar las migraciones.
 
+La sesión web usa una cookie `HttpOnly`. Usa `localhost` para ambos procesos en local. En HTTPS, sirve frontend y API desde el mismo sitio y configura `FRONTEND_ORIGIN` con el origen exacto del frontend. La sesión solicita un nuevo inicio de sesión al vencer.
+
 ## 2. Ejecutar el Backend (FastAPI)
 
 Para preparar una base de desarrollo, coloca los archivos SQL que se entregan por separado en `backend/supabase/migrations/` y ejecuta `python -m scripts.apply_migrations` desde `backend/` con el entorno virtual activo. Puedes arrancar FastAPI y comprobar el endpoint de salud antes de recibir los SQL.
+
+La migración `0014_agent_job_quota.sql` habilita la cuota compartida de 10 análisis y planes nuevos por cuenta en una ventana de una hora. Consultar una ejecución existente no consume cuota.
 
 Desde la carpeta `backend/`:
 

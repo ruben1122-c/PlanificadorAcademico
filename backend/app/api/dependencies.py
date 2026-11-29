@@ -1,4 +1,5 @@
-from fastapi import Depends
+from fastapi import Depends, Request
+from app.api.browser_session import SESSION_COOKIE, require_browser_origin
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.application.auth_service import AuthService
@@ -106,11 +107,17 @@ def get_planning_service() -> PlanningService:
 
 
 def require_bearer_token(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
 ) -> str:
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise AuthenticationError("Se requiere token Bearer.")
-    return credentials.credentials
+    if credentials is not None and credentials.scheme.lower() == "bearer":
+        return credentials.credentials
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token:
+        raise AuthenticationError("Inicia sesión para continuar.")
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        require_browser_origin(request)
+    return token
 
 
 def get_current_user(

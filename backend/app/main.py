@@ -1,5 +1,3 @@
-import os
-
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -8,12 +6,14 @@ from fastapi.responses import JSONResponse
 from app.api.activities import router as activities_router
 from app.api.auth import router as auth_router
 from app.api.availability import router as availability_router
+from app.api.browser_session import get_allowed_origins
 from app.api.courses import router as courses_router
 from app.api.documents import router as documents_router
 from app.api.executions import router as executions_router
 from app.api.health import router as health_router
 from app.api.planning import router as planning_router
 from app.domain.exceptions import (
+    AgentQuotaError,
     ActivityNotFoundError,
     AuthenticationError,
     ConfigurationError,
@@ -30,6 +30,7 @@ from app.domain.exceptions import (
 load_dotenv()
 
 _ERROR_STATUS_MAP: dict[type[DomainError], int] = {
+    AgentQuotaError: status.HTTP_429_TOO_MANY_REQUESTS,
     AuthenticationError: status.HTTP_401_UNAUTHORIZED,
     CourseNotFoundError: status.HTTP_404_NOT_FOUND,
     DocumentNotFoundError: status.HTTP_404_NOT_FOUND,
@@ -41,13 +42,6 @@ _ERROR_STATUS_MAP: dict[type[DomainError], int] = {
     ConfigurationError: status.HTTP_500_INTERNAL_SERVER_ERROR,
     ExternalServiceError: status.HTTP_502_BAD_GATEWAY,
 }
-
-
-def get_allowed_origins() -> list[str]:
-    """Parse allowed CORS origins from FRONTEND_ORIGIN environment variable."""
-    raw_origins = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
-    origins = [origin.strip() for origin in raw_origins.split(",") if origin.strip()]
-    return origins or ["http://localhost:5173"]
 
 
 app = FastAPI(title="Planificador Académico API", version="0.1.0")

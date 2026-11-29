@@ -6,11 +6,49 @@ from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_auth_service, get_course_service
 from app.application.course_service import CourseService
-from app.domain.models import AuthenticatedUser, Course
+from app.domain.models import AuthenticatedUser, AuthSession, Course
 from app.main import app
 
 
 class CourseAccessTest(unittest.TestCase):
+    def test_browser_session_is_http_only_and_rejects_cross_origin_writes(self):
+        user = AuthenticatedUser(uuid4(), "student@example.com")
+        revoked = []
+
+        class Auth:
+            def login(self, **kwargs):
+                return AuthSession("test-access", "bearer", 300, "test-refresh", user)
+
+            def get_current_user(self, token):
+                assert token == "test-access"
+                return user
+
+            def logout(self, token):
+                revoked.append(token)
+
+        app.dependency_overrides[get_auth_service] = Auth
+        try:
+            with TestClient(app, base_url="https://planner.example.com") as client:
+                credentials = {"email": user.email, "password": "example-password"}
+                session_url = "/api/v1/auth/session"
+                foreign = {"Origin": "https://other.example.com"}
+                allowed = {"Origin": "https://planner.example.com"}
+                self.assertEqual(client.post(session_url, json=credentials, headers=foreign).status_code, 403)
+                response = client.post(session_url, json=credentials, headers=allowed)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["email"], user.email)
+                self.assertNotIn("access_token", response.json())
+                self.assertNotIn("refresh_token", response.json())
+                for flag in ("HttpOnly", "Secure", "SameSite=lax"):
+                    self.assertIn(flag, response.headers["set-cookie"])
+                self.assertEqual(client.get("/api/v1/auth/me").status_code, 200)
+                self.assertEqual(client.delete(session_url, headers=foreign).status_code, 403)
+                self.assertEqual(client.delete(session_url, headers=allowed).status_code, 204)
+                self.assertEqual(revoked, ["test-access"])
+                self.assertEqual(client.get("/api/v1/auth/me").status_code, 401)
+        finally:
+            app.dependency_overrides.clear()
+
     def test_cross_account_course_returns_404(self):
         alice, bob, course_id = uuid4(), uuid4(), uuid4()
         now = datetime.now(timezone.utc)

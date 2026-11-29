@@ -28,6 +28,9 @@ class AuthGateway(Protocol):
     def get_user_from_token(self, access_token: str) -> AuthenticatedUser:
         """Verify a bearer access token and return the associated user."""
 
+    def revoke_session(self, access_token: str) -> None:
+        """End the current provider session."""
+
 
 class CourseRepository(Protocol):
     """Port for owner-scoped course persistence."""

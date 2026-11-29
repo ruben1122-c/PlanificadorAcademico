@@ -13,6 +13,7 @@ from app.domain.models import (
 )
 from app.infrastructure.db import get_db_connection
 from app.infrastructure.syllabus_course_lock import require_course, require_idle_syllabus
+from app.infrastructure.agent_job_quota import consume_agent_job
 
 _EXECUTION_COLUMNS = (
     "id, owner_id, document_id, course_id, status, model_name, total_pages, "
@@ -152,6 +153,7 @@ class PostgresExtractionRepository:
                     row = cur.fetchone()
                     if row is None:
                         require_idle_syllabus(cur, owner_id, course_id)
+                        consume_agent_job(cur, owner_id)
                         cur.execute(query, (owner_id, document_id, course_id, model_name))
                         row = cur.fetchone()
         except psycopg.Error as exc:

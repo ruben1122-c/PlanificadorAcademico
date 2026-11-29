@@ -34,6 +34,20 @@ class PrincipalTest(unittest.TestCase):
 
 
 class DocumentalTest(unittest.TestCase):
+    def test_real_quote_does_not_validate_unrelated_proposed_date(self):
+        quote = "Proyecto final: entrega el 18 de diciembre de 2026"
+        result = SyllabusExtractionPipeline._validate_evidence({
+            "pages": [{"page_number": 1, "text": quote}],
+            "raw_extractions": [{
+                "source_page": 1, "title": "Proyecto final", "activity_type": "project",
+                "evidence_quote": quote, "due_date": datetime(2026, 12, 20).date(),
+            }],
+        })
+        activity, = result["validated_activities"]
+        self.assertTrue(activity["evidence_valid"])
+        self.assertIsNone(activity["due_date"])
+        self.assertIn("unverified_due_date", {item["conflict_type"] for item in result["conflicts"]})
+
     def test_keeps_an_activity_without_a_calendar_date(self):
         quote = "Exposicion del proyecto final durante la semana 14"
         with pymupdf.open() as pdf:

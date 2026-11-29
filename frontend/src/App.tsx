@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ApiError,
+  browserSessionKey,
+  SESSION_EXPIRED_EVENT,
   checkHealth,
   deleteCourse,
   getCurrentUser,
   listCourses,
+  logout,
 } from "./api/client";
 import { AvailabilitySection } from "./components/AvailabilitySection";
 import { CoursesSection } from "./components/CoursesSection";
@@ -33,13 +37,11 @@ export function App() {
   const [healthLoading, setHealthLoading] = useState<boolean>(true);
   const [healthError, setHealthError] = useState<string | null>(null);
 
-  const [token, setToken] = useState<string | null>(() =>
-    localStorage.getItem(TOKEN_STORAGE_KEY)
-  );
   const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(
-    Boolean(localStorage.getItem(TOKEN_STORAGE_KEY))
-  );
+  const [token, setToken] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
 
   const [workspace, setWorkspace] = useState(readWorkspaceLocation);
   const workspaceRef = useRef(workspace);
@@ -92,37 +94,40 @@ export function App() {
   }, [verifyHealth]);
 
   useEffect(() => {
-    if (!token) {
-      setUser(null);
-      setAuthLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setAuthLoading(true);
-
-    getCurrentUser(token)
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    const controller = new AbortController();
+    getCurrentUser(controller.signal)
       .then((currentUser) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setUser(currentUser);
+          setToken(browserSessionKey());
         }
       })
-      .catch(() => {
-        if (!cancelled) {
-          localStorage.removeItem(TOKEN_STORAGE_KEY);
-          setToken(null);
-          setUser(null);
+      .catch((error) => {
+        if (!controller.signal.aborted && !(error instanceof ApiError && error.status === 401)) {
+          setSessionNotice("No se pudo comprobar la sesión. Vuelve a iniciar sesión o recarga la página.");
         }
       })
       .finally(() => {
-        if (!cancelled) {
-          setAuthLoading(false);
-        }
+        if (!controller.signal.aborted) setAuthLoading(false);
       });
+    return () => controller.abort();
+  }, []);
 
-    return () => {
-      cancelled = true;
-    };
+  useEffect(() => {
+    function expireSession(event: Event) {
+      if (!(event instanceof CustomEvent) || event.detail !== token) return;
+      courseRequest.current += 1;
+      setCoursesLoading(false);
+      setCourses([]);
+      setCoursesVerified(false);
+      setCoursesError(null);
+      setUser(null);
+      setToken(null);
+      setSessionNotice("Tu sesión venció. Inicia sesión para volver a esta pantalla.");
+    }
+    window.addEventListener(SESSION_EXPIRED_EVENT, expireSession);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expireSession);
   }, [token]);
 
   const loadCourses = useCallback(async () => {
@@ -202,17 +207,26 @@ export function App() {
 
   function handleLoginSuccess(session: LoginResponse) {
     courseRequest.current += 1;
-    localStorage.setItem(TOKEN_STORAGE_KEY, session.access_token);
     setCourses([]);
     setCoursesVerified(false);
     setCoursesError(null);
-    setToken(session.access_token);
+    setSessionNotice(null);
+    setToken(browserSessionKey());
     setUser(session.user);
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    setSigningOut(true);
+    setSessionNotice(null);
+    try {
+      await logout();
+    } catch {
+      setSessionNotice("No se pudo cerrar la sesión. Intenta nuevamente.");
+      return;
+    } finally {
+      setSigningOut(false);
+    }
     courseRequest.current += 1;
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setUser(null);
     setCourses([]);
@@ -296,7 +310,8 @@ export function App() {
                 <button
                   type="button"
                   className="btn btn-ghost-light btn-sm"
-                  onClick={handleLogout}
+                  onClick={() => void handleLogout()}
+                  disabled={signingOut}
                 >
                   Cerrar sesión
                 </button>
@@ -305,6 +320,8 @@ export function App() {
           </div>
         </div>
       </header>
+
+      {sessionNotice && <p className="alert alert--warning app-main" role="status">{sessionNotice}</p>}
 
       {!authLoading && token && user && (
         <div key={user.id}>

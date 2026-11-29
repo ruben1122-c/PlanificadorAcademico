@@ -25,7 +25,6 @@ class StudyPlannerPipeline(Protocol):
         activities: list[PlanningActivity],
         availability: list[StudyWindow],
         horizon: StudyWindow,
-        activity_metadata: dict[str, dict[str, Any]] | None = None,
     ) -> dict[str, Any]: ...
 
 
@@ -146,7 +145,6 @@ class PlanningService:
             stage_timings["load_inputs_ms"] = round((time.monotonic() - t0) * 1000, 2)
 
             planning_activities: list[PlanningActivity] = []
-            activity_metadata: dict[str, dict[str, Any]] = {}
             activities_snapshot: list[dict[str, Any]] = []
 
             for act in eligible_activities:
@@ -159,11 +157,6 @@ class PlanningService:
                         estimated_minutes=act.estimated_minutes,
                     )
                 )
-                activity_metadata[str(act.id)] = {
-                    "title": act.title,
-                    "activity_type": act.activity_type,
-                    "review_status": act.review_status,
-                }
                 activities_snapshot.append(
                     {
                         "id": str(act.id),
@@ -198,7 +191,6 @@ class PlanningService:
                 activities=planning_activities,
                 availability=availability_windows,
                 horizon=horizon,
-                activity_metadata=activity_metadata,
             )
             stage_timings["plan_schedule_ms"] = round((time.monotonic() - t0) * 1000, 2)
 

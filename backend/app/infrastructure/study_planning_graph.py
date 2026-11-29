@@ -51,7 +51,6 @@ class PlanningGraphState(TypedDict):
     """State passed across LangGraph nodes during study planning."""
 
     activities: list[PlanningActivity]
-    activity_metadata: dict[str, dict[str, Any]]
     availability: list[StudyWindow]
     horizon: StudyWindow
     proposed_blocks: list[StudyBlock]
@@ -91,7 +90,6 @@ class StudyPlanningPipeline:
         activities = state["activities"]
         availability = state["availability"]
         horizon = state["horizon"]
-        metadata = state.get("activity_metadata", {})
 
         if not activities or not availability:
             return {
@@ -107,10 +105,8 @@ class StudyPlanningPipeline:
         ]
         activity_lines = []
         for act in activities:
-            meta = metadata.get(str(act.activity_id), {})
-            title = meta.get("title", str(act.activity_id))
             activity_lines.append(
-                f"- activity_id={act.activity_id} | titulo={title} | "
+                f"- activity_id={act.activity_id} | "
                 f"due_at={act.due_at.isoformat()} | estimated_minutes={act.estimated_minutes}"
             )
 
@@ -173,12 +169,10 @@ class StudyPlanningPipeline:
         activities: list[PlanningActivity],
         availability: list[StudyWindow],
         horizon: StudyWindow,
-        activity_metadata: dict[str, dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Execute the LangGraph + Groq planner and deterministic validation."""
         initial_state: PlanningGraphState = {
             "activities": activities,
-            "activity_metadata": activity_metadata or {},
             "availability": availability,
             "horizon": horizon,
             "proposed_blocks": [],
