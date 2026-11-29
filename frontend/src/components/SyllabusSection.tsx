@@ -144,7 +144,6 @@ export function SyllabusSection({
   );
   const [editTitle, setEditTitle] = useState("");
   const [editType, setEditType] = useState<ActivityType>("assignment");
-  const [editDueDate, setEditDueDate] = useState("");
   const [editWeight, setEditWeight] = useState("");
   const [editEstimatedMinutes, setEditEstimatedMinutes] = useState("");
   const [editDueAt, setEditDueAt] = useState("");
@@ -181,6 +180,13 @@ export function SyllabusSection({
   const canStartOperation = Boolean(status)
     && !statusError && !courseBusy && !uploading && !startingExtraction;
   const activitiesLoading = selectedDocId !== activityDocumentId && !activitiesError;
+  const visibleConflicts = conflicts.filter((conflict) =>
+    conflict.conflict_type !== "missing_due_date" ||
+    !activities.some((activity) =>
+      activity.id === conflict.activity_id &&
+      (activity.due_at || activity.review_status === "rejected"),
+    ),
+  );
 
   useEffect(() => {
     mounted.current = true;
@@ -375,7 +381,6 @@ export function SyllabusSection({
     setReviewDecision(decision);
     setEditTitle(activity.title);
     setEditType(activity.activity_type);
-    setEditDueDate(activity.due_date ?? "");
     setEditWeight(
       activity.weight_percentage !== null
         ? String(activity.weight_percentage)
@@ -438,8 +443,6 @@ export function SyllabusSection({
         review_status: reviewDecision,
         title: editTitle,
         activity_type: editType,
-        due_date: editDueDate.trim() ? editDueDate.trim() : null,
-        clear_due_date: editDueDate.trim() === "",
         weight_percentage:
           parsedWeight !== null && !Number.isNaN(parsedWeight)
             ? parsedWeight
@@ -646,13 +649,13 @@ export function SyllabusSection({
 
           {activitiesError && <p role="alert" className="alert alert--error">{activitiesError}</p>}
 
-          {activityDocumentId === selectedDocId && conflicts.length > 0 && (
+          {activityDocumentId === selectedDocId && visibleConflicts.length > 0 && (
             <div className="alert alert--warning" style={{ marginBottom: "1.25rem" }}>
               <h3 className="section-title" style={{ color: "inherit" }}>
-                Conflictos y advertencias ({conflicts.length})
+                Conflictos y advertencias ({visibleConflicts.length})
               </h3>
               <ul className="item-list">
-                {conflicts.map((conflict) => (
+                {visibleConflicts.map((conflict) => (
                   <li key={conflict.id}>
                     <span
                       className={`badge ${
@@ -726,7 +729,7 @@ export function SyllabusSection({
 
                     <div className="activity-meta">
                       <span>
-                        <strong>Fecha:</strong> {act.due_date ?? "Sin fecha"}
+                        <strong>Fecha en el sílabo:</strong> {act.due_date ?? "Sin fecha"}
                         {act.due_time ? ` (${act.due_time})` : ""}
                       </span>
                       <span>
@@ -742,13 +745,14 @@ export function SyllabusSection({
                           : "Sin estimación"}
                       </span>
                       <span>
-                        <strong>Vencimiento:</strong>{" "}
+                        <strong>Vencimiento para tu plan:</strong>{" "}
                         {act.due_at
                           ? new Date(act.due_at).toLocaleString("es", {
                               dateStyle: "short",
                               timeStyle: "short",
                             })
-                          : "Sin definir"}
+                          : "Pendiente de confirmar"}
+                        {act.due_at && !act.due_date && " · Fecha ingresada por ti"}
                       </span>
                       <span>
                         <strong>Página:</strong> {act.source_page}
@@ -773,7 +777,7 @@ export function SyllabusSection({
                           disabled={isSaving}
                           onClick={() => startEditing(act, "approved")}
                         >
-                          Confirmar
+                          {act.due_at ? "Editar vencimiento" : act.due_date ? "Confirmar fecha" : "Agregar fecha"}
                         </button>
                         <button
                           type="button"
@@ -791,7 +795,7 @@ export function SyllabusSection({
                           disabled={isSaving}
                           onClick={() => startEditing(act, "edited")}
                         >
-                          Corregir
+                          Editar actividad
                         </button>
                       </div>
                     )}
@@ -843,22 +847,6 @@ export function SyllabusSection({
                           <div className="form-field">
                             <label
                               className="form-label"
-                              htmlFor={`edit-date-${act.id}`}
-                            >
-                              Fecha límite
-                            </label>
-                            <input
-                              id={`edit-date-${act.id}`}
-                              className="form-input"
-                              type="date"
-                              value={editDueDate}
-                              onChange={(e) => setEditDueDate(e.target.value)}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label
-                              className="form-label"
                               htmlFor={`edit-weight-${act.id}`}
                             >
                               Ponderación (%)
@@ -901,15 +889,19 @@ export function SyllabusSection({
                               className="form-label"
                               htmlFor={`edit-due-at-${act.id}`}
                             >
-                              Vencimiento con zona horaria
+                              Fecha y hora para tu plan
                             </label>
                             <input
                               id={`edit-due-at-${act.id}`}
+                              aria-describedby={`due-at-help-${act.id}`}
                               className="form-input"
                               type="datetime-local"
                               value={editDueAt}
                               onChange={(e) => setEditDueAt(e.target.value)}
                             />
+                            <small id={`due-at-help-${act.id}`}>
+                              Hora local. Si el docente cambió la fecha, usa el nuevo vencimiento.
+                            </small>
                           </div>
                         </div>
 

@@ -34,6 +34,28 @@ class PrincipalTest(unittest.TestCase):
 
 
 class DocumentalTest(unittest.TestCase):
+    def test_keeps_an_activity_without_a_calendar_date(self):
+        quote = "Exposicion del proyecto final durante la semana 14"
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((54, 72), quote)
+            pdf_bytes = pdf.tobytes()
+        with patch("app.infrastructure.syllabus_extraction_graph.ChatGroq") as groq:
+            llm = groq.return_value.with_structured_output.return_value
+            llm.invoke.return_value = PageExtractionOutput(
+                activities=[ExtractedActivitySchema(
+                    title="Exposición del proyecto",
+                    activity_type="project",
+                    evidence_quote=quote,
+                )]
+            )
+            result = SyllabusExtractionPipeline("test", "test").run(
+                pdf_bytes, "ARQ", "Arquitectura"
+            )
+        activity, = result["activities"]
+        self.assertIsNone(activity["due_date"])
+        self.assertEqual(activity["evidence_quote"], quote)
+        self.assertIn("missing_due_date", {c["conflict_type"] for c in result["conflicts"]})
+
     @staticmethod
     def syllabus_pdf() -> bytes:
         with pymupdf.open() as pdf:
