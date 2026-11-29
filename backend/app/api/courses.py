@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 
 from app.api.dependencies import get_course_service, get_current_user, get_document_service
 from app.api.schemas import (
@@ -15,6 +15,16 @@ from app.application.document_service import DocumentService
 from app.domain.models import AuthenticatedUser
 
 router = APIRouter(prefix="/courses", tags=["courses"])
+
+
+@router.delete("/{course_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_course(
+    course_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    course_service: CourseService = Depends(get_course_service),
+) -> Response:
+    course_service.delete_course(course_id, current_user.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

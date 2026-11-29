@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   checkHealth,
+  deleteCourse,
   getCurrentUser,
   listCourses,
 } from "./api/client";
@@ -230,6 +231,19 @@ export function App() {
     setWorkspace({ tab: "courses", courseId: created.id, documentId: null });
   }
 
+  async function handleDeleteCourse(courseId: string) {
+    if (!token) return;
+    await deleteCourse(token, courseId);
+    courseRequest.current += 1;
+    setCoursesLoading(false);
+    setCourses((current) => current.filter((course) => course.id !== courseId));
+    setWorkspace((current) => current.courseId === courseId ? {
+      tab: "courses",
+      courseId: courses.find((course) => course.id !== courseId)?.id ?? null,
+      documentId: null,
+    } : current);
+  }
+
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -346,6 +360,7 @@ export function App() {
               hidden={activeTab !== "courses"}
             >
               <CoursesSection
+                onDeleteCourse={handleDeleteCourse}
                 courses={courses}
                 activeCourse={activeCourse}
                 loading={coursesLoading}

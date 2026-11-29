@@ -11,9 +11,11 @@ from app.api.dependencies import get_extraction_service, get_planning_service
 from app.application.extraction_service import ExtractionService
 from app.application.planning_service import PlanningService
 from app.domain.ports import ExtractionRepository, PlanningRepository
-from app.infrastructure.config import get_database_url, get_worker_config
+from app.infrastructure.config import get_database_url, get_supabase_storage_config, get_worker_config
+from app.infrastructure.course_storage_cleanup import CourseStorageCleanup
 from app.infrastructure.extraction_repository import PostgresExtractionRepository
 from app.infrastructure.planning_repository import PostgresPlanningRepository
+from app.infrastructure.supabase_storage import SupabaseStorageGateway
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +114,10 @@ def main() -> None:
 
     database_url = get_database_url()
     worker_config = get_worker_config()
+    storage_config = get_supabase_storage_config()
+    cleanup = CourseStorageCleanup(database_url, SupabaseStorageGateway(
+        supabase_url=storage_config.url, service_role_key=storage_config.service_role_key,
+    ))
     worker_id = f"{socket.gethostname()}-{os.getpid()}-{uuid4().hex[:8]}"
 
     worker = DurableWorker(
@@ -125,6 +131,7 @@ def main() -> None:
     )
 
     running = True
+    next_cleanup = 0.0
 
     def _stop(_signum: int, _frame: object) -> None:
         nonlocal running
@@ -146,6 +153,9 @@ def main() -> None:
     while running:
         try:
             did_work = worker.run_once()
+            if time.monotonic() >= next_cleanup:
+                next_cleanup = time.monotonic() + 5
+                cleanup.run_once()
         except Exception as exc:
             logger.error("Unexpected error in worker loop (%s)", type(exc).__name__)
             did_work = False

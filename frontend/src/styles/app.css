@@ -732,3 +732,13 @@ textarea {
     overflow-wrap: anywhere;
   }
 }
+.course-delete-dialog {
+  width: min(32rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--bg-navy);
+}
+
+.course-delete-dialog::backdrop { background: rgb(15 41 66 / 50%); }

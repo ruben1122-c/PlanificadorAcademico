@@ -49,6 +49,9 @@ class CourseRepository(Protocol):
     def get_by_id_for_owner(self, course_id: UUID, owner_id: UUID) -> Course | None:
         """Return a single course if it belongs to the given owner."""
 
+    def delete_for_owner(self, course_id: UUID, owner_id: UUID) -> None:
+        """Delete a course and queue its files for removal."""
+
 
 class StorageGateway(Protocol):
     """Port for private object storage operations."""
@@ -66,7 +69,7 @@ class StorageGateway(Protocol):
         """Download a file from a private storage bucket."""
 
     def delete_private_file(self, bucket: str, path: str) -> None:
-        """Delete an uncommitted file from private storage."""
+        """Delete an object from private storage, allowing an already missing object."""
 
 
 class DocumentRepository(Protocol):

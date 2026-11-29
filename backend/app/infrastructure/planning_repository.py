@@ -18,6 +18,7 @@ from app.domain.models import (
 from app.domain.planning_rules import StudyBlock, StudyWindow
 from app.infrastructure.db import get_db_connection
 from app.infrastructure.extraction_repository import PostgresExtractionRepository
+from app.infrastructure.syllabus_course_lock import require_course
 
 _AVAILABILITY_COLUMNS = (
     "id, owner_id, start_at, end_at, created_at, updated_at"
@@ -216,6 +217,7 @@ class PostgresPlanningRepository:
         try:
             with get_db_connection(self._database_url) as conn:
                 with conn.cursor() as cur:
+                    require_course(cur, owner_id, course_id, lock=True)
                     cur.execute(
                         query,
                         (owner_id, course_id, model_name, horizon_start, horizon_end),

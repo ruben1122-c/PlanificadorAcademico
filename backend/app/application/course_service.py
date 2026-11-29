@@ -52,3 +52,6 @@ class CourseService:
         if course is None:
             raise CourseNotFoundError("Curso no encontrado.")
         return course
+
+    def delete_course(self, course_id: UUID, owner_id: UUID) -> None:
+        self._course_repository.delete_for_owner(course_id=course_id, owner_id=owner_id)

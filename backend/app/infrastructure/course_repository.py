@@ -3,9 +3,10 @@ from uuid import UUID
 
 import psycopg
 
-from app.domain.exceptions import ExternalServiceError
+from app.domain.exceptions import ExternalServiceError, SyllabusBusyError
 from app.domain.models import Course
 from app.infrastructure.db import get_db_connection
+from app.infrastructure.syllabus_course_lock import require_course, require_idle_syllabus
 
 _COURSE_COLUMNS = (
     "id, owner_id, code, name, term, credits, description, created_at, updated_at"
@@ -17,6 +18,33 @@ class PostgresCourseRepository:
 
     def __init__(self, database_url: str) -> None:
         self._database_url = database_url
+
+    def delete_for_owner(self, course_id: UUID, owner_id: UUID) -> None:
+        try:
+            with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
+                require_course(cur, owner_id, course_id, lock=True)
+                require_idle_syllabus(cur, owner_id, course_id)
+                cur.execute(
+                    """SELECT 1 FROM public.planning_executions
+                       WHERE course_id = %s AND owner_id = %s
+                         AND status IN ('pending', 'running') LIMIT 1""",
+                    (course_id, owner_id),
+                )
+                if cur.fetchone():
+                    raise SyllabusBusyError("Espera a que termine la planificación antes de eliminar el curso.")
+                cur.execute(
+                    """INSERT INTO planner_internal.course_storage_cleanup (bucket, object_path)
+                       SELECT storage_bucket, storage_path FROM public.documents
+                       WHERE course_id = %s AND owner_id = %s
+                       ON CONFLICT DO NOTHING""",
+                    (course_id, owner_id),
+                )
+                cur.execute(
+                    "DELETE FROM public.courses WHERE id = %s AND owner_id = %s",
+                    (course_id, owner_id),
+                )
+        except psycopg.Error as exc:
+            raise ExternalServiceError("No se pudo eliminar el curso.") from exc
 
     @staticmethod
     def _row_to_course(row: dict[str, Any]) -> Course:

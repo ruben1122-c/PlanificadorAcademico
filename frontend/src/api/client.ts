@@ -86,11 +86,15 @@ export async function apiRequest<T>(
     throw new ApiError(message, response.status);
   }
 
-  return (await response.json()) as T;
+  return response.status === 204 ? undefined as T : await response.json() as T;
 }
 
 export function checkHealth(): Promise<HealthResponse> {
   return apiRequest<HealthResponse>("/health");
+}
+
+export function deleteCourse(token: string, courseId: string): Promise<void> {
+  return apiRequest<void>(`/courses/${encodeURIComponent(courseId)}`, { method: "DELETE", token });
 }
 
 export function login(email: string, password: string): Promise<LoginResponse> {
