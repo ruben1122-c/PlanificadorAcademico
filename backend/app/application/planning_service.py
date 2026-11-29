@@ -272,3 +272,10 @@ class PlanningService:
         if plan is None:
             raise PlanNotFoundError("Plan de estudio no encontrado.")
         return plan
+
+    def get_latest_plan(self, course_id: UUID, owner_id: UUID) -> StudyPlan | None:
+        if self._course_repository.get_by_id_for_owner(course_id, owner_id) is None:
+            raise CourseNotFoundError("Curso no encontrado.")
+        return self._planning_repository.get_study_plan_for_owner(
+            plan_id=None, owner_id=owner_id, course_id=course_id
+        )

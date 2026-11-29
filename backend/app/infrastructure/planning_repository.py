@@ -11,6 +11,7 @@ from app.domain.models import (
     ExtractedActivity,
     PlanBlock,
     PlanPendingActivity,
+    PlannedActivity,
     PlanningExecution,
     StudyPlan,
 )
@@ -585,17 +586,32 @@ class PostgresPlanningRepository:
         return persisted
 
     def get_study_plan_for_owner(
-        self, plan_id: UUID, owner_id: UUID, course_id: UUID | None = None
+        self, plan_id: UUID | None, owner_id: UUID, course_id: UUID | None = None
     ) -> StudyPlan | None:
         """Fetch a study plan with its blocks and pending activities for owner_id."""
         try:
             with get_db_connection(self._database_url) as conn:
                 with conn.cursor() as cur:
-                    if course_id is not None:
+                    if plan_id is None:
+                        cur.execute(
+                            """
+                            SELECT p.id, p.owner_id, p.course_id, p.execution_id,
+                                   p.horizon_start, p.horizon_end, p.model_name,
+                                   p.planner_summary, p.created_at, p.activities_snapshot
+                            FROM public.study_plans p
+                            JOIN public.planning_executions e ON e.id = p.execution_id
+                            WHERE p.owner_id = %s AND p.course_id = %s
+                              AND e.owner_id = p.owner_id AND e.status = 'completed'
+                            ORDER BY p.created_at DESC, p.id DESC
+                            LIMIT 1
+                            """,
+                            (owner_id, course_id),
+                        )
+                    elif course_id is not None:
                         cur.execute(
                             """
                             SELECT id, owner_id, course_id, execution_id, horizon_start, horizon_end,
-                                   model_name, planner_summary, created_at
+                                   model_name, planner_summary, created_at, activities_snapshot
                             FROM public.study_plans
                             WHERE id = %s AND owner_id = %s AND course_id = %s
                             """,
@@ -605,7 +621,7 @@ class PostgresPlanningRepository:
                         cur.execute(
                             """
                             SELECT id, owner_id, course_id, execution_id, horizon_start, horizon_end,
-                                   model_name, planner_summary, created_at
+                                   model_name, planner_summary, created_at, activities_snapshot
                             FROM public.study_plans
                             WHERE id = %s AND owner_id = %s
                             """,
@@ -614,6 +630,7 @@ class PostgresPlanningRepository:
                     plan_row = cur.fetchone()
                     if plan_row is None:
                         return None
+                    selected_plan_id = plan_row["id"]
 
                     plan_course_id = plan_row.get("course_id")
                     if plan_course_id is not None:
@@ -630,7 +647,7 @@ class PostgresPlanningRepository:
                             WHERE b.plan_id = %s AND b.owner_id = %s
                             ORDER BY b.start_at ASC
                             """,
-                            (plan_course_id, plan_id, owner_id),
+                            (plan_course_id, selected_plan_id, owner_id),
                         )
                     else:
                         cur.execute(
@@ -643,7 +660,7 @@ class PostgresPlanningRepository:
                             WHERE b.plan_id = %s AND b.owner_id = %s
                             ORDER BY b.start_at ASC
                             """,
-                            (plan_id, owner_id),
+                            (selected_plan_id, owner_id),
                         )
                     block_rows = cur.fetchall()
 
@@ -661,7 +678,7 @@ class PostgresPlanningRepository:
                             WHERE p.plan_id = %s AND p.owner_id = %s
                             ORDER BY p.created_at ASC
                             """,
-                            (plan_course_id, plan_id, owner_id),
+                            (plan_course_id, selected_plan_id, owner_id),
                         )
                     else:
                         cur.execute(
@@ -674,7 +691,7 @@ class PostgresPlanningRepository:
                             WHERE p.plan_id = %s AND p.owner_id = %s
                             ORDER BY p.created_at ASC
                             """,
-                            (plan_id, owner_id),
+                            (selected_plan_id, owner_id),
                         )
                     pending_rows = cur.fetchall()
         except psycopg.Error as exc:
@@ -694,4 +711,15 @@ class PostgresPlanningRepository:
             blocks=[self._row_to_block(row) for row in block_rows],
             pending_activities=[self._row_to_pending(row) for row in pending_rows],
             created_at=plan_row["created_at"],
+            activities=[
+                PlannedActivity(
+                    id=UUID(item["id"]),
+                    title=item["title"],
+                    due_at=datetime.fromisoformat(item["due_at"]),
+                    estimated_minutes=item["estimated_minutes"],
+                )
+                for item in plan_row["activities_snapshot"]
+                if {"id", "title", "due_at", "estimated_minutes"} <= item.keys()
+                and item["due_at"] is not None
+            ],
         )

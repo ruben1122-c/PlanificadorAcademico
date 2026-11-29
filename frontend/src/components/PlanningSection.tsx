@@ -1,7 +1,9 @@
 import { useExecutionPolling } from "../hooks/useExecutionPolling";
 import { ExecutionStage } from "./ExecutionStage";
-import { useState, type FormEvent } from "react";
+import { StudyCalendar } from "./StudyCalendar";
+import { useEffect, useState, type FormEvent } from "react";
 import {
+  getLatestStudyPlan,
   getStudyPlan,
   startPlanningRun,
 } from "../api/client";
@@ -15,6 +17,7 @@ import type {
 interface PlanningSectionProps {
   token: string;
   course: Course | null;
+  visible: boolean;
   onGoToCourses: () => void;
   onGoToAvailability: () => void;
 }
@@ -38,18 +41,10 @@ function toIsoWithLocalOffset(localValue: string): string | null {
   return `${trimmed}:00${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
 }
 
-function formatDateTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleString("es", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
-
 export function PlanningSection({
   token,
   course,
+  visible,
   onGoToCourses,
   onGoToAvailability,
 }: PlanningSectionProps) {
@@ -62,9 +57,10 @@ export function PlanningSection({
   const [executionsByCourse, setExecutionsByCourse] = useState<
     Record<string, ExtractionExecution>
   >({});
-  const [plansByCourse, setPlansByCourse] = useState<Record<string, StudyPlan>>(
-    {}
-  );
+  const [plansByCourse, setPlansByCourse] = useState<
+    Record<string, { plan: StudyPlan; generated: boolean }>
+  >({});
+  const [loadedCourses, setLoadedCourses] = useState<Record<string, boolean>>({});
   const [startingByCourse, setStartingByCourse] = useState<
     Record<string, boolean>
   >({});
@@ -78,9 +74,39 @@ export function PlanningSection({
   const planningExecution = courseId
     ? (executionsByCourse[courseId] ?? null)
     : null;
-  const studyPlan = courseId ? (plansByCourse[courseId] ?? null) : null;
+  const calendarPlan = courseId ? plansByCourse[courseId] : undefined;
+  const studyPlan = calendarPlan?.plan ?? null;
   const startingPlan = courseId ? Boolean(startingByCourse[courseId]) : false;
+  const generatedPlan = calendarPlan?.generated ? studyPlan : null;
   const error = courseId ? (errorByCourse[courseId] ?? null) : null;
+  const latestLoaded = courseId ? Boolean(loadedCourses[courseId]) : false;
+  const canLoadLatest = visible && !latestLoaded && !studyPlan && !startingPlan
+    && planningExecution?.status !== "pending" && planningExecution?.status !== "running";
+
+  useEffect(() => {
+    if (!canLoadLatest || !courseId) return;
+    const controller = new AbortController();
+    void getLatestStudyPlan(token, courseId, controller.signal)
+      .then((plan) => {
+        if (!controller.signal.aborted && plan) {
+          setPlansByCourse((previous) => ({ ...previous, [courseId]: { plan, generated: false } }));
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setErrorByCourse((previous) => ({
+            ...previous,
+            [courseId]: err instanceof Error ? err.message : "No se pudo cargar el último cronograma.",
+          }));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadedCourses((previous) => ({ ...previous, [courseId]: true }));
+        }
+      });
+    return () => controller.abort();
+  }, [canLoadLatest, courseId, token]);
 
   useExecutionPolling(token, planningExecution, async (updated, signal) => {
     if (!courseId) return;
@@ -88,7 +114,7 @@ export function PlanningSection({
       if (updated.status === "completed" && updated.plan_id) {
         const plan = await getStudyPlan(token, updated.plan_id, courseId);
         if (signal.aborted) return;
-        setPlansByCourse((previous) => ({ ...previous, [courseId]: plan }));
+        setPlansByCourse((previous) => ({ ...previous, [courseId]: { plan, generated: true } }));
       }
       setErrorByCourse((previous) => ({ ...previous, [courseId]: null }));
     } finally {
@@ -102,20 +128,19 @@ export function PlanningSection({
 
   if (!course || !courseId) {
     return (
-      <div className="card">
-        <div className="empty-state">
-          <p className="empty-state-title">No hay un curso activo</p>
-          <p className="empty-state-text">
-            Selecciona o crea un curso para generar su cronograma de estudio.
-          </p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={onGoToCourses}
-          >
-            Ir a Mis cursos
-          </button>
+      <div className="panel-grid">
+        <div className="card">
+          <div className="empty-state">
+            <p className="empty-state-title">No hay un curso activo</p>
+            <p className="empty-state-text">
+              Selecciona o crea un curso para generar su cronograma de estudio.
+            </p>
+            <button type="button" className="btn btn-primary" onClick={onGoToCourses}>
+              Ir a Mis cursos
+            </button>
+          </div>
         </div>
+        <StudyCalendar plan={null} loading={false} />
       </div>
     );
   }
@@ -128,20 +153,15 @@ export function PlanningSection({
 
     const startIso = toIsoWithLocalOffset(horizonStart);
     const endIso = toIsoWithLocalOffset(horizonEnd);
-    if (!startIso || !endIso) {
+    if (!startIso || !endIso || Date.parse(startIso) >= Date.parse(endIso)) {
       setErrorByCourse((prev) => ({
         ...prev,
-        [courseId]: "Selecciona inicio y fin válidos del horizonte.",
+        [courseId]: "Elige un inicio válido y un fin posterior.",
       }));
       return;
     }
 
     setStartingByCourse((prev) => ({ ...prev, [courseId]: true }));
-    setPlansByCourse((prev) => {
-      const next = { ...prev };
-      delete next[courseId];
-      return next;
-    });
 
     try {
       const execution = await startPlanningRun(token, {
@@ -272,85 +292,12 @@ export function PlanningSection({
         )}
       </div>
 
-      {studyPlan && (
-        <div className="card">
-          <div className="card-header">
-            <div>
-              <h3 className="card-title">Plan generado</h3>
-              {studyPlan.planner_summary && (
-                <p className="card-subtitle">{studyPlan.planner_summary}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="panel-grid">
-            <div>
-              <h4 className="section-title">
-                Bloques programados ({studyPlan.blocks.length})
-              </h4>
-              {studyPlan.blocks.length === 0 ? (
-                <div className="empty-state">
-                  <p className="empty-state-title">Sin bloques asignados</p>
-                  <p className="empty-state-text" style={{ marginBottom: 0 }}>
-                    No se encontraron franjas compatibles para las actividades
-                    en este horizonte.
-                  </p>
-                </div>
-              ) : (
-                <ul className="item-list">
-                  {[...studyPlan.blocks].sort(
-                    (a, b) => Date.parse(a.start_at) - Date.parse(b.start_at),
-                  ).map((block) => (
-                    <li key={block.id} className="plan-block-row">
-                      <div>
-                        <strong>
-                          {block.activity_title ?? "Actividad de estudio"}
-                        </strong>
-                        <div className="course-card-meta">
-                          {formatDateTime(block.start_at)} →{" "}
-                          {formatDateTime(block.end_at)}
-                        </div>
-                      </div>
-                      <span className="badge badge--teal">
-                        {block.duration_minutes} min
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <hr className="divider" />
-
-            <div>
-              <h4 className="section-title">
-                Actividades pendientes ({studyPlan.pending_activities.length})
-              </h4>
-              {studyPlan.pending_activities.length === 0 ? (
-                <div className="alert alert--success">
-                  Todas las actividades elegibles quedaron cubiertas en el
-                  cronograma.
-                </div>
-              ) : (
-                <ul className="item-list">
-                  {studyPlan.pending_activities.map((item) => (
-                    <li key={item.id} className="doc-row">
-                      <strong>
-                        {item.activity_title ?? "Actividad sin título"}
-                      </strong>
-                      <span className="badge badge--warning">
-                        {item.reason === "INSUFFICIENT_AVAILABILITY"
-                          ? "Disponibilidad insuficiente"
-                          : item.reason}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <StudyCalendar
+        key={generatedPlan?.id ?? courseId}
+        plan={studyPlan}
+        loading={canLoadLatest}
+        initialDate={generatedPlan?.horizon_start}
+      />
     </div>
   );
 }

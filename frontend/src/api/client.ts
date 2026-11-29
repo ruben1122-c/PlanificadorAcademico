@@ -264,3 +264,13 @@ export function getStudyPlan(
     token,
   });
 }
+
+export function getLatestStudyPlan(
+  token: string,
+  courseId: string,
+  signal?: AbortSignal,
+): Promise<StudyPlan | null> {
+  return apiRequest<StudyPlan | null>(`/courses/${encodeURIComponent(courseId)}/plans/latest`, {
+    token, signal,
+  });
+}

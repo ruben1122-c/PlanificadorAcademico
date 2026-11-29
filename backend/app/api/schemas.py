@@ -274,6 +274,15 @@ class PlanPendingActivityResponse(BaseModel):
     reason: str
 
 
+class PlannedActivityResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    title: str
+    due_at: datetime
+    estimated_minutes: int
+
+
 class StudyPlanResponse(BaseModel):
     """Traceable study plan with accepted blocks and pending activities."""
 
@@ -289,4 +298,5 @@ class StudyPlanResponse(BaseModel):
     planner_summary: str | None = None
     blocks: list[StudyBlockResponse]
     pending_activities: list[PlanPendingActivityResponse]
+    activities: list[PlannedActivityResponse] = Field(default_factory=list)
     created_at: datetime

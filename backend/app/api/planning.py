@@ -55,6 +55,16 @@ def start_planning_run(
     )
 
 
+@router.get("/courses/{course_id}/plans/latest", response_model=StudyPlanResponse | None)
+def get_latest_study_plan(
+    course_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    planning_service: PlanningService = Depends(get_planning_service),
+) -> StudyPlanResponse | None:
+    plan = planning_service.get_latest_plan(course_id=course_id, owner_id=current_user.id)
+    return StudyPlanResponse.model_validate(plan) if plan is not None else None
+
+
 @router.get("/plans/{plan_id}", response_model=StudyPlanResponse)
 def get_study_plan(
     plan_id: UUID,

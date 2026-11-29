@@ -216,5 +216,6 @@ export interface StudyPlan {
   planner_summary: string | null;
   blocks: StudyBlock[];
   pending_activities: PlanPendingActivity[];
+  activities?: { id: string; title: string; due_at: string; estimated_minutes: number }[];
   created_at: string;
 }

@@ -397,6 +397,7 @@ export function App() {
               <PlanningSection
                 token={token}
                 course={activeCourse}
+                visible={activeTab === "schedule"}
                 onGoToCourses={() => setActiveTab("courses")}
                 onGoToAvailability={() => setActiveTab("availability")}
               />

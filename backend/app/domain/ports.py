@@ -324,6 +324,6 @@ class PlanningRepository(Protocol):
         """Persist a traceable study plan with its blocks and pending activities."""
 
     def get_study_plan_for_owner(
-        self, plan_id: UUID, owner_id: UUID, course_id: UUID | None = None
+        self, plan_id: UUID | None, owner_id: UUID, course_id: UUID | None = None
     ) -> StudyPlan | None:
-        """Fetch a study plan with blocks and pending activities for owner_id."""
+        """Fetch a specific plan or the latest completed plan for a course."""

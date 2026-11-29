@@ -211,6 +211,14 @@ class PlanPendingActivity:
 
 
 @dataclass(frozen=True)
+class PlannedActivity:
+    id: UUID
+    title: str
+    due_at: datetime
+    estimated_minutes: int
+
+
+@dataclass(frozen=True)
 class StudyPlan:
     """Traceable study plan generated from availability and approved/edited activities."""
 
@@ -225,3 +233,4 @@ class StudyPlan:
     pending_activities: list[PlanPendingActivity]
     created_at: datetime
     course_id: UUID | None = None
+    activities: list[PlannedActivity] = field(default_factory=list)
