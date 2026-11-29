@@ -12,13 +12,11 @@ import { NewCourseSection } from "./components/NewCourseSection";
 import { PlanningSection } from "./components/PlanningSection";
 import { SyllabusSection } from "./components/SyllabusSection";
 import type { Course, LoginResponse, User } from "./types/api";
-
-export type AppTab =
-  | "courses"
-  | "new-course"
-  | "syllabus"
-  | "availability"
-  | "schedule";
+import {
+  coursesLocation, isCourseTab, loginLocation, readWorkspaceLocation,
+  workspacePath, writeWorkspacePath,
+  type AppTab, type WorkspaceLocation,
+} from "./workspaceRoutes";
 
 const TOKEN_STORAGE_KEY = "planificador_access_token";
 
@@ -29,34 +27,6 @@ const NAV_ITEMS: Array<{ id: AppTab; label: string }> = [
   { id: "availability", label: "Disponibilidad" },
   { id: "schedule", label: "Cronograma" },
 ];
-
-interface WorkspaceLocation {
-  tab: AppTab;
-  courseId: string | null;
-  documentId: string | null;
-}
-
-function readWorkspaceLocation(): WorkspaceLocation {
-  const query = new URLSearchParams(window.location.search);
-  const tab = NAV_ITEMS.find((item) => item.id === query.get("section"));
-  return {
-    tab: tab?.id ?? "courses",
-    courseId: query.get("course"),
-    documentId: query.get("course") ? query.get("document") : null,
-  };
-}
-
-function replaceWorkspaceLocation(location: WorkspaceLocation): void {
-  const url = new URL(window.location.href);
-  url.searchParams.set("section", location.tab);
-  if (location.courseId) url.searchParams.set("course", location.courseId);
-  else url.searchParams.delete("course");
-  if (location.documentId) url.searchParams.set("document", location.documentId);
-  else url.searchParams.delete("document");
-  if (url.href !== window.location.href) {
-    window.history.replaceState(window.history.state, "", url);
-  }
-}
 
 export function App() {
   const [healthOnline, setHealthOnline] = useState<boolean>(false);
@@ -72,13 +42,32 @@ export function App() {
   );
 
   const [workspace, setWorkspace] = useState(readWorkspaceLocation);
-  const { tab: activeTab, courseId: activeCourseId, documentId } = workspace;
+  const workspaceRef = useRef(workspace);
+  const { tab: activeTab, documentId } = workspace;
+  const [preferredCourseId, setPreferredCourseId] = useState(workspace.courseId);
   const [courses, setCourses] = useState<Course[]>([]);
   const [coursesLoading, setCoursesLoading] = useState<boolean>(false);
   const [coursesError, setCoursesError] = useState<string | null>(null);
   const [coursesVerified, setCoursesVerified] = useState(false);
   const courseRequest = useRef(0);
   const checkingHealth = useRef(false);
+  const navigate = useCallback((route: WorkspaceLocation, mode: "push" | "replace" = "push") => {
+    const path = workspacePath(route);
+    if (!path) return;
+    writeWorkspacePath(path, mode);
+    workspaceRef.current = route;
+    setWorkspace(route);
+  }, []);
+
+  useEffect(() => {
+    function readHistory() {
+      const route = readWorkspaceLocation();
+      workspaceRef.current = route;
+      setWorkspace(route);
+    }
+    window.addEventListener("popstate", readHistory);
+    return () => window.removeEventListener("popstate", readHistory);
+  }, []);
 
   const verifyHealth = useCallback(async () => {
     if (checkingHealth.current) return;
@@ -145,16 +134,6 @@ export function App() {
       const data = await listCourses(token);
       if (request !== courseRequest.current) return;
       setCourses(data);
-      setWorkspace((previous) => {
-        if (previous.courseId && data.some((course) => course.id === previous.courseId)) {
-          return previous;
-        }
-        return {
-          tab: previous.courseId ? "courses" : previous.tab,
-          courseId: data[0]?.id ?? null,
-          documentId: null,
-        };
-      });
       setCoursesVerified(true);
     } catch (err) {
       if (request !== courseRequest.current) return;
@@ -176,26 +155,50 @@ export function App() {
     void loadCourses();
   }, [token, user, loadCourses]);
 
-  const activeCourse = useMemo(
-    () => courses.find((course) => course.id === activeCourseId) ?? null,
-    [courses, activeCourseId]
+  const courseScoped = isCourseTab(activeTab);
+  const requestedCourseId = courseScoped ? workspace.courseId : preferredCourseId;
+  const activeCourse = useMemo(() =>
+    courses.find((course) => course.id === requestedCourseId) ?? (courseScoped ? null : courses[0] ?? null),
+    [courses, requestedCourseId, courseScoped],
   );
+  const unavailableCourse = courseScoped && coursesVerified && !activeCourse;
+  const routeNeedsCourseLoad = courseScoped && !coursesVerified;
 
   useEffect(() => {
-    if (user && coursesVerified) replaceWorkspaceLocation(workspace);
-  }, [user, coursesVerified, workspace]);
+    if (courseScoped && activeCourse) setPreferredCourseId(activeCourse.id);
+  }, [courseScoped, activeCourse]);
 
-  function setActiveTab(tab: AppTab) {
-    setWorkspace((previous) => ({ ...previous, tab }));
+  useEffect(() => {
+    if (authLoading) return;
+    if (!token || !user) {
+      const path = workspace.tab === "login" ? null : workspacePath(workspace);
+      writeWorkspacePath("/iniciar-sesion", "replace", path);
+    } else if (workspace.tab === "login") {
+      navigate(coursesLocation, "replace");
+    } else {
+      const path = workspacePath(workspace);
+      if (path) writeWorkspacePath(path, "replace");
+    }
+  }, [authLoading, token, user, workspace, navigate]);
+
+  function routeForTab(tab: AppTab): WorkspaceLocation {
+    if (!isCourseTab(tab)) return { ...coursesLocation, tab };
+    if (!activeCourse) return coursesLocation;
+    return { tab, courseId: activeCourse.id, documentId: tab === "syllabus" ? documentId : null };
   }
 
-  const handleDocumentChange = useCallback((courseId: string, documentId: string | null) => {
-    setWorkspace((previous) =>
-      previous.courseId === courseId && previous.documentId !== documentId
-        ? { ...previous, documentId }
-        : previous
-    );
-  }, []);
+  function setActiveTab(tab: AppTab) {
+    navigate(routeForTab(tab));
+  }
+
+  const handleDocumentChange = useCallback((
+    courseId: string, documentId: string | null, mode: "push" | "replace" = "replace",
+  ) => {
+    const current = workspaceRef.current;
+    if (current.tab === "syllabus" && current.courseId === courseId && current.documentId !== documentId) {
+      navigate({ ...current, documentId }, mode);
+    }
+  }, [navigate]);
 
   function handleLoginSuccess(session: LoginResponse) {
     courseRequest.current += 1;
@@ -213,22 +216,24 @@ export function App() {
     setToken(null);
     setUser(null);
     setCourses([]);
+    setPreferredCourseId(null);
     setCoursesVerified(false);
     setCoursesError(null);
-    const initial: WorkspaceLocation = { tab: "courses", courseId: null, documentId: null };
-    setWorkspace(initial);
-    replaceWorkspaceLocation(initial);
+    navigate(loginLocation, "replace");
   }
 
   function handleSelectCourse(courseId: string) {
-    setWorkspace((previous) =>
-      previous.courseId === courseId ? previous : { ...previous, courseId, documentId: null }
-    );
+    setPreferredCourseId(courseId);
+    const current = workspaceRef.current;
+    if (isCourseTab(current.tab) && current.courseId !== courseId) {
+      navigate({ ...current, courseId, documentId: null });
+    }
   }
 
   function handleCourseCreated(created: Course) {
     setCourses((prev) => [created, ...prev]);
-    setWorkspace({ tab: "courses", courseId: created.id, documentId: null });
+    setPreferredCourseId(created.id);
+    navigate(coursesLocation);
   }
 
   async function handleDeleteCourse(courseId: string) {
@@ -237,11 +242,8 @@ export function App() {
     courseRequest.current += 1;
     setCoursesLoading(false);
     setCourses((current) => current.filter((course) => course.id !== courseId));
-    setWorkspace((current) => current.courseId === courseId ? {
-      tab: "courses",
-      courseId: courses.find((course) => course.id !== courseId)?.id ?? null,
-      documentId: null,
-    } : current);
+    setPreferredCourseId((current) => current === courseId ? null : current);
+    if (workspaceRef.current.courseId === courseId) navigate(coursesLocation, "replace");
   }
 
   return (
@@ -311,16 +313,21 @@ export function App() {
               <nav className="nav-tabs" aria-label="Navegación principal">
                 {NAV_ITEMS.map((item) => {
                   const isActive = activeTab === item.id;
+                  const route = routeForTab(item.id);
                   return (
-                    <button
+                    <a
                       key={item.id}
-                      type="button"
+                      href={workspacePath(route) ?? "/cursos"}
                       className={`nav-tab${isActive ? " is-active" : ""}`}
                       aria-current={isActive ? "page" : undefined}
-                      onClick={() => setActiveTab(item.id)}
+                      onClick={(event) => {
+                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                        event.preventDefault();
+                        navigate(route);
+                      }}
                     >
                       {item.label}
-                    </button>
+                    </a>
                   );
                 })}
               </nav>
@@ -336,9 +343,10 @@ export function App() {
                   <select
                     id="active-course-switcher"
                     className="active-course-select"
-                    value={activeCourseId ?? ""}
+                    value={activeCourse?.id ?? ""}
                     onChange={(e) => void handleSelectCourse(e.target.value)}
                   >
+                    {!activeCourse && <option value="" disabled>Selecciona un curso</option>}
                     {courses.map((course) => (
                       <option key={course.id} value={course.id}>
                         {course.code} — {course.name}
@@ -355,6 +363,23 @@ export function App() {
           </div>
 
           <main className="app-main">
+            {(unavailableCourse || activeTab === "not-found") && (
+              <div className="card empty-state">
+                <h2 className="card-title">{unavailableCourse ? "Curso no disponible" : "Página no disponible"}</h2>
+                <p className="empty-state-text">
+                  {unavailableCourse ? "Comprueba el enlace o selecciona un curso de tu cuenta." : "Comprueba la dirección o vuelve a tus cursos."}
+                </p>
+                <button type="button" className="btn btn-primary" onClick={() => setActiveTab("courses")}>Ir a Mis cursos</button>
+              </div>
+            )}
+            {routeNeedsCourseLoad && (
+              <div className="card" role={coursesError ? "alert" : "status"}>
+                {coursesError ?? "Cargando el curso…"}
+                {coursesError && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadCourses()}>Reintentar</button>
+                )}
+              </div>
+            )}
             <section
               aria-label="Mis cursos"
               hidden={activeTab !== "courses"}
@@ -367,8 +392,8 @@ export function App() {
                 error={coursesError}
                 onRefresh={() => void loadCourses()}
                 onSelectCourse={(id) => {
-                  handleSelectCourse(id);
-                  setActiveTab("syllabus");
+                  setPreferredCourseId(id);
+                  navigate({ tab: "syllabus", courseId: id, documentId: null });
                 }}
                 onNavigate={setActiveTab}
               />
@@ -387,14 +412,14 @@ export function App() {
 
             <section
               aria-label="Sílabo y revisión"
-              hidden={activeTab !== "syllabus"}
+              hidden={activeTab !== "syllabus" || !activeCourse}
             >
               <SyllabusSection
                 key={activeCourse?.id ?? "no-course"}
                 token={token}
                 userId={user.id}
                 course={activeCourse}
-                visible={activeTab === "syllabus"}
+                visible={activeTab === "syllabus" && !!activeCourse}
                 documentId={documentId}
                 onDocumentChange={handleDocumentChange}
                 onGoToCourses={() => setActiveTab("courses")}
@@ -411,12 +436,12 @@ export function App() {
 
             <section
               aria-label="Cronograma"
-              hidden={activeTab !== "schedule"}
+              hidden={activeTab !== "schedule" || !activeCourse}
             >
               <PlanningSection
                 token={token}
                 course={activeCourse}
-                visible={activeTab === "schedule"}
+                visible={activeTab === "schedule" && !!activeCourse}
                 onGoToCourses={() => setActiveTab("courses")}
                 onGoToAvailability={() => setActiveTab("availability")}
               />

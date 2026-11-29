@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { AppTab } from "../App";
+import type { AppTab } from "../workspaceRoutes";
 import type { Course } from "../types/api";
 
 interface CoursesSectionProps {

@@ -180,6 +180,7 @@ textarea {
 }
 
 .nav-tab {
+  text-decoration: none;
   appearance: none;
   background: transparent;
   border: none;

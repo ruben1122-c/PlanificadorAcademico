@@ -28,7 +28,7 @@ interface SyllabusSectionProps {
   course: Course | null;
   visible: boolean;
   documentId: string | null;
-  onDocumentChange: (courseId: string, documentId: string | null) => void;
+  onDocumentChange: (courseId: string, documentId: string | null, mode?: "push" | "replace") => void;
   onGoToCourses: () => void;
   onGoToNewCourse: () => void;
 }
@@ -357,7 +357,7 @@ export function SyllabusSection({
 
   async function handleStartExtraction(documentId: string) {
     if (!courseId || !canStartOperation) return;
-    onDocumentChange(courseId, documentId);
+    onDocumentChange(courseId, documentId, "push");
     setStartingExtraction(true);
     setError(null);
     setNotice(null);
@@ -584,7 +584,7 @@ export function SyllabusSection({
                       className={`btn btn-sm ${
                         isSelected ? "btn-navy" : "btn-secondary"
                       }`}
-                      onClick={() => onDocumentChange(courseId, doc.id)}
+                      onClick={() => onDocumentChange(courseId, doc.id, "push")}
                     >
                       Ver actividades
                     </button>
