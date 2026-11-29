@@ -1,4 +1,4 @@
-import { useSyllabusStatus } from "../hooks/useSyllabusStatus";
+import { announceSyllabusChange, useSyllabusStatus } from "../hooks/useSyllabusStatus";
 import { ExecutionStage } from "./ExecutionStage";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -321,6 +321,7 @@ export function SyllabusSection({
     setNotice(null);
     try {
       const reservation = await reserveSyllabusUpload(token, courseId, selectedFile.name);
+      announceSyllabusChange(courseId);
       uploadAttempt.current = reservation;
       saveUploadAttempt(uploadAttemptKey, reservation);
       if (mounted.current) onDocumentChange(courseId, null);
@@ -346,6 +347,7 @@ export function SyllabusSection({
         setError(err instanceof Error ? err.message : "No se pudo subir el sílabo.");
       }
     } finally {
+      announceSyllabusChange(courseId);
       if (mounted.current) {
         refreshStatus();
         setUploading(false);
@@ -369,6 +371,7 @@ export function SyllabusSection({
         setError(err instanceof Error ? err.message : "No se pudo iniciar la extracción.");
       }
     } finally {
+      announceSyllabusChange(courseId);
       if (mounted.current) {
         refreshStatus();
         setStartingExtraction(false);

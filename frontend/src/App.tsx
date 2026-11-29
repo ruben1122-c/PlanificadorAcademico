@@ -77,8 +77,11 @@ export function App() {
   const [coursesError, setCoursesError] = useState<string | null>(null);
   const [coursesVerified, setCoursesVerified] = useState(false);
   const courseRequest = useRef(0);
+  const checkingHealth = useRef(false);
 
   const verifyHealth = useCallback(async () => {
+    if (checkingHealth.current) return;
+    checkingHealth.current = true;
     setHealthLoading(true);
     setHealthError(null);
 
@@ -89,6 +92,7 @@ export function App() {
       setHealthOnline(false);
       setHealthError("No se pudo conectar con el servicio.");
     } finally {
+      checkingHealth.current = false;
       setHealthLoading(false);
     }
   }, []);

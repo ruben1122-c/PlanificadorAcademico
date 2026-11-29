@@ -11,6 +11,17 @@ interface SyllabusSnapshot {
   latestDocument: SyllabusDocument | null;
 }
 
+function syllabusChannelName(courseId: string) {
+  return `planificador:syllabus:${courseId}`;
+}
+
+export function announceSyllabusChange(courseId: string) {
+  if (typeof BroadcastChannel === "undefined") return;
+  const channel = new BroadcastChannel(syllabusChannelName(courseId));
+  channel.postMessage("changed");
+  channel.close();
+}
+
 export function useSyllabusStatus(
   token: string,
   courseId: string | null,
@@ -35,10 +46,17 @@ export function useSyllabusStatus(
     activePoll.current = controller;
     const { signal } = controller;
     let timer: number | undefined;
+    let wakeTimer: number | undefined;
     let activeExecution: ExtractionExecution | null = null;
+    let uploadActive = false;
+    let inFlight = false;
+    let refreshRequested = false;
+    const channel = typeof BroadcastChannel === "undefined"
+      ? null : new BroadcastChannel(syllabusChannelName(targetCourseId));
 
     async function poll() {
-      if (signal.aborted) return;
+      if (signal.aborted || document.hidden || inFlight) return;
+      inFlight = true;
       try {
         if (activeExecution) {
           const updated = await getExecutionStatus(token, activeExecution.id, signal);
@@ -67,6 +85,7 @@ export function useSyllabusStatus(
           : current;
         if (signal.aborted) return;
         activeExecution = status.active_execution;
+        uploadActive = Boolean(status.upload);
         setSnapshot({ status, latestDocument: current.document });
         setError(null);
       } catch (error) {
@@ -74,15 +93,43 @@ export function useSyllabusStatus(
           setError(error instanceof Error ? error.message : "No se pudo consultar el estado del sílabo.");
         }
       } finally {
-        if (!signal.aborted) timer = window.setTimeout(poll, 2000);
+        inFlight = false;
+        if (!signal.aborted && !document.hidden) {
+          if (refreshRequested) {
+            refreshRequested = false;
+            void poll();
+          } else if (activeExecution || uploadActive) {
+            timer = window.setTimeout(poll, 2000);
+          }
+        }
       }
     }
 
+    function refreshWhenVisible() {
+      window.clearTimeout(wakeTimer);
+      if (document.hidden) {
+        window.clearTimeout(timer);
+        return;
+      }
+      wakeTimer = window.setTimeout(() => {
+        window.clearTimeout(timer);
+        if (inFlight) refreshRequested = true;
+        else void poll();
+      }, 100);
+    }
+
+    channel?.addEventListener("message", refreshWhenVisible);
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
     void poll();
     return () => {
       controller.abort();
       if (activePoll.current === controller) activePoll.current = null;
       window.clearTimeout(timer);
+      window.clearTimeout(wakeTimer);
+      channel?.close();
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [courseId, documentId, token, version, visible]);
 

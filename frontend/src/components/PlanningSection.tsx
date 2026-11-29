@@ -108,7 +108,7 @@ export function PlanningSection({
     return () => controller.abort();
   }, [canLoadLatest, courseId, token]);
 
-  useExecutionPolling(token, planningExecution, async (updated, signal) => {
+  useExecutionPolling(token, visible ? planningExecution : null, async (updated, signal) => {
     if (!courseId) return;
     try {
       if (updated.status === "completed" && updated.plan_id) {
