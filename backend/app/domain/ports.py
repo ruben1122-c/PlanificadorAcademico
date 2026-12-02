@@ -22,6 +22,9 @@ from app.domain.planning_rules import StudyBlock, StudyWindow
 class AuthGateway(Protocol):
     """Port for authentication operations against an identity provider."""
 
+    def register_with_password(self, email: str, password: str, redirect_url: str) -> None:
+        """Request an email-confirmed account with the identity provider."""
+
     def login_with_password(self, email: str, password: str) -> AuthSession:
         """Authenticate a user with email and password."""
 

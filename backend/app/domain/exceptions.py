@@ -6,6 +6,10 @@ class AuthenticationError(DomainError):
     """Raised when credentials or bearer tokens are invalid."""
 
 
+class AuthRateLimitError(DomainError):
+    """Raised when the authentication provider limits requests."""
+
+
 class AgentQuotaError(DomainError):
     """Raised when a student reaches the agent job quota."""
 

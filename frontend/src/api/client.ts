@@ -116,6 +116,13 @@ export async function login(email: string, password: string): Promise<LoginRespo
   return { user };
 }
 
+export function register(email: string, password: string): Promise<void> {
+  return apiRequest<void>("/auth/register", {
+    method: "POST",
+    body: { email, password },
+  });
+}
+
 export function getCurrentUser(signal?: AbortSignal): Promise<User> {
   return apiRequest<User>("/auth/me", { signal });
 }

@@ -9,6 +9,17 @@ class AuthService:
     def __init__(self, auth_gateway: AuthGateway) -> None:
         self._auth_gateway = auth_gateway
 
+    def register(self, email: str, password: str, redirect_url: str) -> None:
+        email = email.strip()
+        if len(email) > 320 or email.count("@") != 1 or any(char.isspace() for char in email):
+            raise ValidationError("Ingresa un correo electrónico válido.")
+        local_part, domain = email.split("@")
+        if not local_part or not domain:
+            raise ValidationError("Ingresa un correo electrónico válido.")
+        if len(password) < 8 or len(password.encode("utf-8")) > 72:
+            raise ValidationError("Usa una contraseña de al menos 8 caracteres y hasta 72 bytes.")
+        self._auth_gateway.register_with_password(email, password, redirect_url)
+
     def login(self, email: str, password: str) -> AuthSession:
         """Authenticate a user with email and password."""
         normalized_email = email.strip()

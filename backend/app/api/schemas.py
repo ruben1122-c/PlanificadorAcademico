@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 
 class LoginRequest(BaseModel):
@@ -10,6 +10,13 @@ class LoginRequest(BaseModel):
 
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=1, max_length=512)
+
+
+class RegistrationRequest(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    email: str
+    password: SecretStr
 
 
 class UserResponse(BaseModel):

@@ -242,7 +242,67 @@ textarea {
 
 .auth-container {
   max-width: 440px;
-  margin: 2.5rem auto;
+  margin: clamp(0.75rem, 5vw, 3rem) auto;
+  animation: auth-enter 180ms ease-out both;
+}
+
+.auth-container .auth-card {
+  padding: clamp(1.125rem, 5vw, 2rem);
+  border-top: 3px solid var(--bg-teal);
+  box-shadow: var(--shadow-md);
+}
+
+.auth-card .card-title {
+  font-size: clamp(1.5rem, 4vw, 1.875rem);
+}
+
+.auth-mode-heading {
+  animation: auth-fade 120ms ease-out both;
+}
+
+.auth-card .form-input,
+.auth-card .btn {
+  min-height: 44px;
+}
+
+.auth-card .auth-text-button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--bg-teal-hover);
+}
+
+.auth-card .auth-text-button:hover:not(:disabled) {
+  background: var(--bg-teal-soft);
+}
+
+.auth-password-toggle {
+  justify-self: end;
+}
+
+.auth-card .alert p {
+  margin: 0.25rem 0 0;
+}
+
+@keyframes auth-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes auth-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-container,
+  .auth-mode-heading {
+    animation: none;
+  }
+
+  .auth-card .btn,
+  .auth-card .form-input {
+    transition: none;
+  }
 }
 
 /* Cards & Panels */

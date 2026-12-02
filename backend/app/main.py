@@ -16,6 +16,7 @@ from app.domain.exceptions import (
     AgentQuotaError,
     ActivityNotFoundError,
     AuthenticationError,
+    AuthRateLimitError,
     ConfigurationError,
     CourseNotFoundError,
     DocumentNotFoundError,
@@ -31,6 +32,7 @@ load_dotenv()
 
 _ERROR_STATUS_MAP: dict[type[DomainError], int] = {
     AgentQuotaError: status.HTTP_429_TOO_MANY_REQUESTS,
+    AuthRateLimitError: status.HTTP_429_TOO_MANY_REQUESTS,
     AuthenticationError: status.HTTP_401_UNAUTHORIZED,
     CourseNotFoundError: status.HTTP_404_NOT_FOUND,
     DocumentNotFoundError: status.HTTP_404_NOT_FOUND,

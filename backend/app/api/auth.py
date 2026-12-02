@@ -1,13 +1,14 @@
 import logging
+import os
 
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.api.browser_session import (
-    SESSION_COOKIE, SESSION_PATH, require_browser_origin, secure_session_cookie,
+    SESSION_COOKIE, SESSION_PATH, get_allowed_origins, require_browser_origin, secure_session_cookie,
 )
 
 from app.api.dependencies import get_auth_service, get_current_user
-from app.api.schemas import LoginRequest, LoginResponse, UserResponse
+from app.api.schemas import LoginRequest, LoginResponse, RegistrationRequest, UserResponse
 from app.application.auth_service import AuthService
 from app.domain.models import AuthenticatedUser
 from app.domain.exceptions import DomainError
@@ -26,6 +27,20 @@ def login(
     session = auth_service.login(email=payload.email, password=payload.password)
     response.headers["Cache-Control"] = "no-store"
     return LoginResponse.model_validate(session)
+
+
+@router.post("/register", status_code=204)
+def register(
+    payload: RegistrationRequest,
+    request: Request,
+    auth_service: AuthService = Depends(get_auth_service),
+) -> Response:
+    require_browser_origin(request)
+    redirect_url = os.getenv("AUTH_CONFIRM_REDIRECT_URL") or (
+        f"{get_allowed_origins()[0]}/iniciar-sesion"
+    )
+    auth_service.register(payload.email, payload.password.get_secret_value(), redirect_url)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/me", response_model=UserResponse)

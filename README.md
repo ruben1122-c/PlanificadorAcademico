@@ -1,4 +1,4 @@
-﻿# Planificador Académico
+# Planificador Académico
 
 Aplicación de planificación académica con React, FastAPI y LangGraph. La interfaz se comunica con FastAPI. El backend integra Supabase Auth, PostgreSQL, Storage y Groq.
 
@@ -22,6 +22,18 @@ Valores esperados para ejecución local:
 Para usar cursos y sílabos, completa `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `DATABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y `GROQ_API_KEY` en `backend/.env`. Habilita el inicio de sesión por correo y contraseña en Supabase Auth y crea allí las dos cuentas de prueba. Usa una base de desarrollo para aplicar las migraciones.
 
 La sesión web usa una cookie `HttpOnly`. Usa `localhost` para ambos procesos en local. En HTTPS, sirve frontend y API desde el mismo sitio y configura `FRONTEND_ORIGIN` con el origen exacto del frontend. La sesión solicita un nuevo inicio de sesión al vencer.
+
+### Registro de cuentas
+
+En Supabase Auth, habilita el registro por correo y **Confirm email**. Agrega
+`http://localhost:5173/iniciar-sesion` a las URL de redirección permitidas.
+El botón **Crear una cuenta** envía la solicitud de registro. Después de
+confirmar el correo, el usuario vuelve a la pantalla para iniciar sesión.
+
+Para probar la entrega de correos con Supabase alojado, usa un destinatario
+autorizado por el servicio de correo del proyecto o configura un SMTP personalizado.
+Al publicar, usa el dominio HTTPS en `FRONTEND_ORIGIN`, `AUTH_CONFIRM_REDIRECT_URL`
+y en la configuración de URL de Supabase. Configura también SMTP para usuarios externos.
 
 ## 2. Ejecutar el Backend (FastAPI)
 
