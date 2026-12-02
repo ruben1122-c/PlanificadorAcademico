@@ -113,7 +113,7 @@ export function CoursesSection({
                   className={`course-card${isSelected ? " is-selected" : ""}`}
                 >
                   <div>
-                    <div className="btn-row" style={{ justifyContent: "space-between" }}>
+                    <div className="btn-row btn-row--between">
                       <span className="course-card-code">{course.code}</span>
                       {isSelected && (
                         <span className="badge badge--teal">Curso activo</span>
@@ -164,7 +164,7 @@ export function CoursesSection({
           <div className="card-header">
             <div>
               <span className="badge badge--neutral">{activeCourse.code}</span>
-              <h3 className="card-title" style={{ marginTop: "0.4rem" }}>
+              <h3 className="card-title card-title--spaced">
                 {activeCourse.name}
               </h3>
             </div>
@@ -196,7 +196,7 @@ export function CoursesSection({
               {activeCourse.credits ?? "No especificado"}
             </span>
           </div>
-          <p className="card-subtitle" style={{ marginTop: "0.65rem" }}>
+          <p className="card-subtitle card-subtitle--spaced">
             {activeCourse.description ?? "Sin descripción registrada."}
           </p>
         </div>
@@ -211,7 +211,7 @@ export function CoursesSection({
         <h3 className="card-title" id="course-delete-title">Eliminar curso</h3>
         <p>Se eliminará «{courseToDelete?.name}» con sus sílabos, actividades y cronogramas. Esta acción es permanente.</p>
         {deleteError && <p className="alert alert--error" role="alert">{deleteError}</p>}
-        <div className="btn-row">
+        <div className="btn-row btn-row--end">
           <button type="button" className="btn btn-secondary" autoFocus disabled={deleting}
             onClick={() => dialog.current?.close()}>Cancelar</button>
           <button type="button" className="btn btn-danger-outline" disabled={deleting}

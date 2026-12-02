@@ -1,4 +1,9 @@
 :root {
+  color-scheme: light;
+
+  --font-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Plus Jakarta Sans", var(--font-sans);
+
   --bg-page: #f3f6f9;
   --bg-surface: #ffffff;
   --bg-subtle: #f8fafc;
@@ -52,7 +57,7 @@
 
 body {
   margin: 0;
-  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-sans);
   background-color: var(--bg-page);
   color: var(--text-primary);
   line-height: 1.5;
@@ -105,9 +110,10 @@ textarea {
 
 .brand-title {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 1.35rem;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   color: var(--text-inverse);
 }
 
@@ -332,11 +338,21 @@ textarea {
   margin-bottom: 1rem;
 }
 
+.card-header--compact {
+  margin-bottom: 0;
+}
+
 .card-title {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 1.15rem;
   font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--bg-navy);
+}
+
+.card-title--spaced {
+  margin-top: 0.35rem;
 }
 
 .card-subtitle {
@@ -345,11 +361,20 @@ textarea {
   color: var(--text-secondary);
 }
 
+.card-subtitle--spaced {
+  margin-top: 0.65rem;
+}
+
 .section-title {
   margin: 0 0 0.75rem;
+  font-family: var(--font-display);
   font-size: 1rem;
   font-weight: 700;
   color: var(--bg-navy);
+}
+
+.alert-heading {
+  color: inherit;
 }
 
 /* Forms */
@@ -410,8 +435,59 @@ textarea {
 }
 
 .file-input {
-  font-size: 0.9rem;
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-subtle);
+  font-size: 0.875rem;
   color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.file-input:hover:not(:disabled) {
+  border-color: var(--bg-teal);
+  background-color: var(--bg-teal-soft);
+}
+
+.file-input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.file-input::file-selector-button {
+  margin-right: 0.75rem;
+  padding: 0.38rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  color: var(--bg-navy);
+  font: inherit;
+  font-size: 0.825rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.file-input:hover:not(:disabled)::file-selector-button {
+  border-color: var(--bg-teal);
+}
+
+.upload-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.upload-field {
+  flex: 1 1 260px;
+}
+
+.form-help {
+  font-size: 0.8rem;
+  color: var(--text-muted);
 }
 
 /* Buttons */
@@ -494,6 +570,18 @@ textarea {
   gap: 0.5rem;
 }
 
+.btn-row--between {
+  justify-content: space-between;
+}
+
+.btn-row--center {
+  justify-content: center;
+}
+
+.btn-row--end {
+  justify-content: flex-end;
+}
+
 /* Badges & Alerts */
 .badge {
   display: inline-flex;
@@ -548,6 +636,22 @@ textarea {
   font-size: 0.9rem;
 }
 
+.alert--mt {
+  margin-top: 1rem;
+}
+
+.alert--mb {
+  margin-bottom: 1rem;
+}
+
+.alert--mb-lg {
+  margin-bottom: 1.25rem;
+}
+
+.alert-detail {
+  margin: 0.4rem 0 0;
+}
+
 .alert--error {
   background-color: var(--danger-bg);
   border-color: var(--danger-border);
@@ -594,6 +698,10 @@ textarea {
   font-size: 0.9rem;
 }
 
+.empty-state-text--compact {
+  margin-bottom: 0;
+}
+
 /* Course Cards Grid */
 .courses-grid {
   display: grid;
@@ -634,6 +742,7 @@ textarea {
 
 .course-card-name {
   margin: 0.15rem 0 0;
+  font-family: var(--font-display);
   font-size: 1rem;
   font-weight: 700;
   color: var(--bg-navy);
@@ -689,6 +798,7 @@ textarea {
 
 .activity-title {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 1rem;
   font-weight: 700;
   color: var(--bg-navy);
@@ -752,6 +862,10 @@ textarea {
   margin: 0.5rem 0;
 }
 
+.divider--spaced {
+  margin: 1.25rem 0;
+}
+
 @media (max-width: 720px) {
   .app-header-inner,
   .workspace-nav-inner {
@@ -795,11 +909,20 @@ textarea {
 }
 .course-delete-dialog {
   width: min(32rem, calc(100% - 2rem));
-  padding: 1.25rem;
+  padding: 1.5rem;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   color: var(--bg-navy);
+  box-shadow: var(--shadow-md);
 }
 
-.course-delete-dialog::backdrop { background: rgb(15 41 66 / 50%); }
+.course-delete-dialog p {
+  margin: 0.65rem 0 1.1rem;
+  color: var(--text-secondary);
+  font-size: 0.925rem;
+}
+
+.course-delete-dialog::backdrop {
+  background: rgb(15 41 66 / 50%);
+}

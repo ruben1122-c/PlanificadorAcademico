@@ -1,3 +1,32 @@
+.calendar-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.calendar-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.calendar-stat-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.calendar-stat-value {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  color: var(--bg-navy);
+}
+
 .calendar-controls {
   display: flex;
   flex-wrap: wrap;
@@ -14,6 +43,7 @@
 }
 
 .calendar-month-label {
+  font-family: var(--font-display);
   color: var(--bg-navy);
   font-size: 1.05rem;
   font-weight: 700;
@@ -46,17 +76,63 @@
 .calendar-day {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 0.3rem;
-  min-height: 3.35rem;
+  min-height: 4.5rem;
   min-width: 0;
-  padding: 0.35rem 0.45rem;
+  padding: 0.4rem 0.45rem;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--bg-navy);
   font: inherit;
+  text-align: left;
   cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.calendar-day-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.calendar-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.calendar-preview {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.calendar-preview--study {
+  color: #075e56;
+  background: #d5eeea;
+}
+
+.calendar-preview--deadline {
+  color: #8a3f0a;
+  background: #ffebc7;
+}
+
+.calendar-preview-more {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  font-weight: 600;
 }
 
 .calendar-day:hover {
@@ -121,6 +197,7 @@
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   color: var(--bg-navy);
+  box-shadow: var(--shadow-md);
   overflow: auto;
 }
 
@@ -156,11 +233,26 @@
   margin-top: 1.25rem;
 }
 
+@media (max-width: 640px) {
+  .calendar-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .calendar-preview-list {
+    display: none;
+  }
+
+  .calendar-day {
+    min-height: 3.25rem;
+  }
+}
+
 @media (max-width: 520px) {
   .study-calendar { padding-inline: 0.65rem; }
   .calendar-weekdays,
   .calendar-days { gap: 0.2rem; }
   .calendar-day { align-items: center; min-height: 2.85rem; padding: 0.25rem 0; }
+  .calendar-day-top { flex-direction: column; justify-content: center; gap: 0.2rem; }
   .calendar-counts { gap: 0.12rem; }
   .calendar-count { min-width: 0.8rem; padding-inline: 0.1rem; }
 }

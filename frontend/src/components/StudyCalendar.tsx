@@ -56,6 +56,15 @@ function entriesForDay(plan: StudyPlan | null, day: Date): CalendarEntry[] {
   return entries.sort((a, b) => a.time.getTime() - b.time.getTime());
 }
 
+function formatMinutes(totalMinutes: number): string {
+  const rounded = Math.max(0, Math.round(totalMinutes));
+  const hours = Math.floor(rounded / 60);
+  const minutes = rounded % 60;
+  if (hours === 0) return `${minutes} min`;
+  if (minutes === 0) return `${hours} h`;
+  return `${hours} h ${minutes} min`;
+}
+
 interface StudyCalendarProps {
   plan: StudyPlan | null;
   loading: boolean;
@@ -77,9 +86,11 @@ export function StudyCalendar({ plan, loading, initialDate }: StudyCalendarProps
   const planMonth = plan ? shiftMonth(new Date(plan.horizon_start), 0) : null;
   const activityById = new Map((plan?.activities ?? []).map((activity) => [activity.id, activity]));
   const assignedMs = new Map<string, number>();
+  let totalPlannedMinutes = 0;
   for (const block of plan?.blocks ?? []) {
     const elapsed = Date.parse(block.end_at) - Date.parse(block.start_at);
     assignedMs.set(block.activity_id, (assignedMs.get(block.activity_id) ?? 0) + elapsed);
+    totalPlannedMinutes += block.duration_minutes;
   }
 
   return (
@@ -93,6 +104,22 @@ export function StudyCalendar({ plan, loading, initialDate }: StudyCalendarProps
           </p>
         </div>
       </div>
+      {plan && (
+        <div className="calendar-summary" aria-label="Resumen del plan">
+          <div className="calendar-stat">
+            <span className="calendar-stat-label">Bloques programados</span>
+            <strong className="calendar-stat-value">{plan.blocks.length}</strong>
+          </div>
+          <div className="calendar-stat">
+            <span className="calendar-stat-label">Tiempo planificado</span>
+            <strong className="calendar-stat-value">{formatMinutes(totalPlannedMinutes)}</strong>
+          </div>
+          <div className="calendar-stat">
+            <span className="calendar-stat-label">Pendientes</span>
+            <strong className="calendar-stat-value">{plan.pending_activities.length}</strong>
+          </div>
+        </div>
+      )}
       <div className="calendar-toolbar">
         <p className="calendar-month-label" role="status">{monthFormat.format(month)}</p>
         <div className="calendar-controls">
@@ -133,11 +160,28 @@ export function StudyCalendar({ plan, loading, initialDate }: StudyCalendarProps
                 setSelectedDay(day);
                 dialog.current?.showModal();
               }}>
-              <span className="calendar-day-number">{day.getDate()}</span>
-              <span className="calendar-counts" aria-hidden="true">
-                {studies > 0 && <span className="calendar-count calendar-count--study">{studies}</span>}
-                {deadlines > 0 && <span className="calendar-count calendar-count--deadline">{deadlines}</span>}
+              <span className="calendar-day-top">
+                <span className="calendar-day-number">{day.getDate()}</span>
+                <span className="calendar-counts" aria-hidden="true">
+                  {studies > 0 && <span className="calendar-count calendar-count--study">{studies}</span>}
+                  {deadlines > 0 && <span className="calendar-count calendar-count--deadline">{deadlines}</span>}
+                </span>
               </span>
+              {entries.length > 0 && (
+                <span className="calendar-preview-list" aria-hidden="true">
+                  {entries.slice(0, 2).map((entry) => (
+                    <span
+                      key={`${entry.kind}-${entry.id}`}
+                      className={`calendar-preview calendar-preview--${entry.kind}`}
+                    >
+                      {entry.title}
+                    </span>
+                  ))}
+                  {entries.length > 2 && (
+                    <span className="calendar-preview-more">+{entries.length - 2} más</span>
+                  )}
+                </span>
+              )}
             </button>
           );
         })}

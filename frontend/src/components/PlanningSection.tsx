@@ -192,7 +192,7 @@ export function PlanningSection({
         <div className="card-header">
           <div>
             <span className="badge badge--teal">{course.code}</span>
-            <h2 className="card-title" style={{ marginTop: "0.35rem" }}>
+            <h2 className="card-title card-title--spaced">
               Cronograma de estudio — {course.name}
             </h2>
             <p className="card-subtitle">
@@ -210,7 +210,7 @@ export function PlanningSection({
         </div>
 
         {error && (
-          <div className="alert alert--error" role="alert" style={{ marginBottom: "1rem" }}>
+          <div className="alert alert--error alert--mb" role="alert">
             {error}
           </div>
         )}
@@ -270,7 +270,7 @@ export function PlanningSection({
 
         {planningExecution && (
           <div
-            className={`alert ${
+            className={`alert alert--mt ${
               planningExecution.status === "failed"
                 ? "alert--error"
                 : planningExecution.status === "completed"
@@ -278,13 +278,12 @@ export function PlanningSection({
                   : "alert--info"
             }`}
             role="status"
-            style={{ marginTop: "1rem" }}
           >
             <strong>Estado:</strong>{" "}
             {EXECUTION_STATUS_LABELS[planningExecution.status]}
             <ExecutionStage execution={planningExecution} />
             {planningExecution.error_message && (
-              <p style={{ margin: "0.4rem 0 0" }}>
+              <p className="alert-detail">
                 {planningExecution.error_message}
               </p>
             )}
