@@ -1,15 +1,19 @@
+import logging
 import re
 import time
 from datetime import date
 from typing import Any, Literal, TypedDict
 
 import pymupdf
+from groq import BadRequestError
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
 from app.domain.exceptions import ExternalServiceError
+
+logger = logging.getLogger(__name__)
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _SPANISH_DATE_RE = re.compile(r"(\d{1,2}) de ([a-z]+) de (\d{4})")
@@ -251,12 +255,11 @@ class SyllabusExtractionPipeline:
                 f"{page_text[:12000]}"
             )
             try:
-                result = self._structured_llm.invoke(
-                    [
-                        SystemMessage(content=_SYSTEM_PROMPT),
-                        HumanMessage(content=user_prompt),
-                    ]
-                )
+                messages = [
+                    SystemMessage(content=_SYSTEM_PROMPT),
+                    HumanMessage(content=user_prompt),
+                ]
+                result = self._invoke_page(messages, page_number)
                 extracted_items = (
                     result.activities
                     if isinstance(result, PageExtractionOutput)
@@ -283,6 +286,14 @@ class SyllabusExtractionPipeline:
                         }
                     )
             except Exception as exc:
+                status_code = getattr(exc, "status_code", None)
+                logger.warning(
+                    "Groq extraction failed on page %s of %s (%s, HTTP status=%s)",
+                    page_number,
+                    len(pages),
+                    type(exc).__name__,
+                    status_code if isinstance(status_code, int) else "none",
+                )
                 raise ExternalServiceError(
                     f"No se pudo analizar la página {page_number} con Groq."
                 ) from exc
@@ -476,6 +487,25 @@ class SyllabusExtractionPipeline:
             )
 
         return {"conflicts": conflicts}
+
+    def _invoke_page(
+        self, messages: list[SystemMessage | HumanMessage], page_number: int
+    ) -> PageExtractionOutput:
+        for attempt in range(3):
+            try:
+                return self._structured_llm.invoke(messages)
+            except BadRequestError as exc:
+                body = exc.body
+                error = body.get("error", body) if isinstance(body, dict) else {}
+                if not isinstance(error, dict) or error.get("code") != "json_validate_failed":
+                    raise
+                if attempt == 2:
+                    raise
+                logger.warning(
+                    "Groq rejected the generated JSON on page %s; retrying (%s of 2)",
+                    page_number,
+                    attempt + 1,
+                )
 
     def run(
         self, pdf_bytes: bytes, course_code: str, course_name: str

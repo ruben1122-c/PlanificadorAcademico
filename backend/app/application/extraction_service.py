@@ -102,8 +102,11 @@ class ExtractionService:
         """Durable worker job that downloads the PDF, runs LangGraph, and persists results."""
         job_start = time.monotonic()
         stage_timings: dict[str, float] = {}
+        current_stage = "start"
 
         def _record_stage(stage: str) -> None:
+            nonlocal current_stage
+            current_stage = stage
             self._extraction_repository.update_execution_stage(
                 execution_id=execution_id,
                 owner_id=owner_id,
@@ -200,7 +203,11 @@ class ExtractionService:
             )
         except Exception as exc:
             logger.error(
-                "Extraction job %s failed (%s)", execution_id, type(exc).__name__
+                "Extraction job %s failed at %s (%s, cause=%s)",
+                execution_id,
+                current_stage,
+                type(exc).__name__,
+                type(exc.__cause__).__name__ if exc.__cause__ else "none",
             )
             stage_timings["total_ms"] = round((time.monotonic() - job_start) * 1000, 2)
             self._extraction_repository.mark_execution_failed(
