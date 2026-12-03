@@ -822,6 +822,19 @@ textarea {
   margin: 0;
 }
 
+.edit-box .form-grid-2 {
+  align-items: start;
+}
+
+.edit-box .form-grid-2 .form-field {
+  min-width: 0;
+}
+
+.edit-box .form-input,
+.edit-box .form-select {
+  min-height: 44px;
+}
+
 .edit-box .form-input[aria-invalid="true"] {
   border-color: var(--danger-text);
 }

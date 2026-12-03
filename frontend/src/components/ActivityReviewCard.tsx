@@ -96,9 +96,11 @@ export function ActivityReviewCard({
   const weight = editWeight.trim() === "" ? null : Number(editWeight);
   const fieldErrors = {
     date: parsedDueAt ? null : "Selecciona una fecha.",
-    minutes: Number.isInteger(minutes) && minutes >= 1 && minutes <= 10080
-      ? null
-      : "Ingresa un número entero entre 1 y 10 080 minutos.",
+    minutes: !editEstimatedMinutes.trim()
+      ? "Indica los minutos de estudio."
+      : Number.isInteger(minutes) && minutes >= 1 && minutes <= 10080
+        ? null
+        : "Ingresa un entero de 1 a 10 080.",
     title: editTitle.trim() ? null : "Escribe el título de la actividad.",
     weight: weight === null || (Number.isFinite(weight) && weight >= 0 && weight <= 100)
       ? null
