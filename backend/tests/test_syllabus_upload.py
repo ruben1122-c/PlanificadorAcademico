@@ -1,15 +1,22 @@
 import unittest
-from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
+from datetime import date, datetime, timedelta, timezone
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pymupdf
+from langchain_core.exceptions import OutputParserException
 
 from app.application.document_service import DocumentService
 from app.application.extraction_service import ExtractionService
 from app.domain.exceptions import ExternalServiceError, SyllabusBusyError, ValidationError
 from app.domain.models import UploadReservation
+from app.infrastructure.groq_principal import GroqPrincipal
 from app.infrastructure.pdf_validation import validate_syllabus_pdf
+from app.infrastructure.syllabus_extraction_graph import (
+    ExtractedActivitySchema,
+    PageExtractionOutput,
+    SyllabusExtractionPipeline,
+)
 
 
 def make_pdf(*, with_text: bool) -> bytes:
@@ -113,6 +120,48 @@ class SyllabusUploadTest(unittest.TestCase):
             "stale-worker",
         )
         executions.mark_execution_completed.assert_not_called()
+        executions.mark_execution_failed.assert_not_called()
+
+    def test_worker_extracts_and_persists_pdf_after_unparseable_delegation(self):
+        quote = "Proyecto final: entrega el 18 de diciembre de 2026"
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((50, 60), quote)
+            self.storage.download_private_file.return_value = pdf.tobytes()
+        executions = MagicMock()
+        executions.replace_document_extraction_results.return_value = (1, 0)
+        principal_model = MagicMock()
+        principal_model.invoke.side_effect = OutputParserException("Respuesta inválida")
+        documental_model = MagicMock()
+        documental_model.invoke.return_value = PageExtractionOutput(
+            activities=[
+                ExtractedActivitySchema(
+                    title="Proyecto final",
+                    activity_type="project",
+                    due_date="2026-12-18",
+                    evidence_quote=quote,
+                )
+            ]
+        )
+
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
+            groq.return_value.with_structured_output.side_effect = [
+                documental_model, principal_model
+            ]
+            service = ExtractionService(
+                self.course_repo, self.documents, executions, self.storage,
+                SyllabusExtractionPipeline("test", "test-model"),
+                "test-model", validate_syllabus_pdf, GroqPrincipal("test", "test-model"),
+            )
+            service.run_extraction_job(uuid4(), uuid4(), self.owner_id, "test-worker")
+
+        principal_model.invoke.assert_called_once()
+        messages, = documental_model.invoke.call_args.args
+        self.assertIn(quote, messages[-1].content)
+        activity, = executions.replace_document_extraction_results.call_args.kwargs["activities"]
+        self.assertEqual(activity["source_page"], 1)
+        self.assertEqual(activity["due_date"], date(2026, 12, 18))
+        self.assertTrue(activity["evidence_valid"])
+        executions.mark_execution_completed.assert_called_once()
         executions.mark_execution_failed.assert_not_called()
 
 

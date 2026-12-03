@@ -1,9 +1,14 @@
+import logging
+
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError as SchemaValidationError
 
 from app.application.principal import Workflow
 from app.domain.exceptions import ExternalServiceError
 from app.infrastructure.chat_model import build_chat_model
+
+logger = logging.getLogger(__name__)
 
 
 class Delegation(BaseModel):
@@ -33,6 +38,14 @@ class GroqPrincipal:
                 )),
                 HumanMessage(content=goal),
             ])
+        except (OutputParserException, SchemaValidationError) as exc:
+            # The caller already selected and authorized the workflow.
+            logger.warning(
+                "Principal response could not be parsed (%s); continuing with %s",
+                type(exc).__name__,
+                workflow,
+            )
+            return
         except Exception as exc:
             raise ExternalServiceError("Falló la delegación del agente principal.") from exc
         if not isinstance(decision, Delegation) or decision.subagent != workflow:
