@@ -87,6 +87,16 @@ def get_groq_config() -> GroqConfig:
     return GroqConfig(api_key=api_key, model=model)
 
 
+def get_openai_config() -> LLMConfig | None:
+    api_key = (
+        os.getenv("GPT_APIKEY", "").strip() or os.getenv("OPENAI_API_KEY", "").strip()
+    )
+    if not api_key:
+        return None
+    model = os.getenv("OPENAI_MODEL", "gpt-5-mini").strip() or "gpt-5-mini"
+    return LLMConfig(provider="openai", api_key=api_key, model=model)
+
+
 def get_llm_config() -> LLMConfig:
     """Load the LLM provider (Groq by default, or OpenAI) from environment variables."""
     provider = os.getenv("LLM_PROVIDER", "groq").strip().lower() or "groq"
@@ -94,13 +104,10 @@ def get_llm_config() -> LLMConfig:
         groq = get_groq_config()
         return LLMConfig(provider="groq", api_key=groq.api_key, model=groq.model)
     if provider == "openai":
-        api_key = (
-            os.getenv("GPT_APIKEY", "").strip() or os.getenv("OPENAI_API_KEY", "").strip()
-        )
-        model = os.getenv("OPENAI_MODEL", "gpt-5-mini").strip() or "gpt-5-mini"
-        if not api_key:
+        config = get_openai_config()
+        if config is None:
             raise ConfigurationError("Falta GPT_APIKEY en la configuración.")
-        return LLMConfig(provider="openai", api_key=api_key, model=model)
+        return config
     raise ConfigurationError("LLM_PROVIDER debe ser 'groq' u 'openai'.")
 
 

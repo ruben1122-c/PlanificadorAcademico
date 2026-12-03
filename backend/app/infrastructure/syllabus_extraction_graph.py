@@ -1,23 +1,26 @@
 import logging
+import math
 import re
 import time
 from datetime import date
 from typing import Any, Literal, TypedDict
 
 import pymupdf
-from groq import BadRequestError as GroqBadRequestError
+from groq import APIConnectionError, APIStatusError, BadRequestError, RateLimitError
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.runnables import Runnable
 from langgraph.graph import END, START, StateGraph
-from openai import BadRequestError as OpenAIBadRequestError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.domain.exceptions import ExternalServiceError
-from app.infrastructure.chat_model import build_chat_model
-
-BadRequestError = (GroqBadRequestError, OpenAIBadRequestError)
+from app.infrastructure.chat_model import OPENAI_TIMEOUT_SECONDS, build_chat_model
+from app.infrastructure.config import LLMConfig
 
 logger = logging.getLogger(__name__)
 
+_GROQ_PAGE_TIMEOUT_SECONDS = 15
+_GROQ_PAGE_ATTEMPTS = 2
 _WHITESPACE_RE = re.compile(r"\s+")
 _SPANISH_DATE_RE = re.compile(r"(\d{1,2}) de ([a-z]+) de (\d{4})")
 _NUMERIC_DATE_RE = re.compile(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})")
@@ -143,8 +146,28 @@ def _is_quote_present_in_page(quote: str, page_text: str) -> bool:
     return bool(norm_quote) and norm_quote in norm_page
 
 
+def _can_retry_groq(exc: Exception) -> bool:
+    if isinstance(exc, BadRequestError):
+        body = exc.body
+        error = body.get("error", body) if isinstance(body, dict) else None
+        return isinstance(error, dict) and error.get("code") == "json_validate_failed"
+    if isinstance(exc, APIStatusError):
+        return exc.status_code in (408, 409, 429) or exc.status_code >= 500
+    return isinstance(exc, (APIConnectionError, OutputParserException, ValidationError))
+
+
+def _groq_retry_delay(exc: Exception) -> float:
+    if not isinstance(exc, RateLimitError):
+        return 0
+    try:
+        seconds = float(exc.response.headers.get("retry-after", "1"))
+    except ValueError:
+        return 1
+    return seconds if math.isfinite(seconds) and seconds >= 0 else 1
+
+
 class SyllabusExtractionPipeline:
-    """LangGraph workflow orchestrating PyMuPDF per-page extraction and Groq structured output."""
+    """Read pages with PyMuPDF and extract structured evidence through LangGraph."""
 
     def __init__(
         self,
@@ -152,7 +175,10 @@ class SyllabusExtractionPipeline:
         model_name: str,
         job_timeout_seconds: int = 120,
         provider: str = "groq",
+        *,
+        fallback: LLMConfig | None = None,
     ) -> None:
+        self._provider = provider
         self._model_name = model_name
         self._job_timeout_seconds = job_timeout_seconds
         llm = build_chat_model(
@@ -160,12 +186,17 @@ class SyllabusExtractionPipeline:
             groq_api_key,
             model_name,
             temperature=0.0,
-            timeout=15,
-            max_retries=1,
+            timeout=_GROQ_PAGE_TIMEOUT_SECONDS,
+            max_retries=0 if provider == "groq" else 1,
         )
         self._structured_llm = llm.with_structured_output(
             PageExtractionOutput, method="json_schema"
         )
+        self._fallback_llm = None
+        if provider == "groq" and fallback is not None:
+            self._fallback_llm = build_chat_model(
+                fallback.provider, fallback.api_key, fallback.model, max_retries=0
+            ).with_structured_output(PageExtractionOutput, method="json_schema")
         self._graph = self._build_graph()
 
     def _build_graph(self) -> Any:
@@ -264,13 +295,10 @@ class SyllabusExtractionPipeline:
                     SystemMessage(content=_SYSTEM_PROMPT),
                     HumanMessage(content=user_prompt),
                 ]
-                result = self._invoke_page(messages, page_number)
-                extracted_items = (
-                    result.activities
-                    if isinstance(result, PageExtractionOutput)
-                    else []
+                result = self._invoke_page(
+                    messages, page_number, state["deadline_monotonic"]
                 )
-                for item in extracted_items:
+                for item in result.activities:
                     raw_extractions.append(
                         {
                             "title": item.title.strip(),
@@ -290,17 +318,19 @@ class SyllabusExtractionPipeline:
                             "confidence": item.confidence,
                         }
                     )
+            except TimeoutError:
+                raise
             except Exception as exc:
                 status_code = getattr(exc, "status_code", None)
                 logger.warning(
-                    "Groq extraction failed on page %s of %s (%s, HTTP status=%s)",
+                    "Extraction failed on page %s of %s (%s, HTTP status=%s)",
                     page_number,
                     len(pages),
                     type(exc).__name__,
                     status_code if isinstance(status_code, int) else "none",
                 )
                 raise ExternalServiceError(
-                    f"No se pudo analizar la página {page_number} con Groq."
+                    f"No se pudo analizar la página {page_number} con el proveedor de IA."
                 ) from exc
 
         return {
@@ -494,23 +524,62 @@ class SyllabusExtractionPipeline:
         return {"conflicts": conflicts}
 
     def _invoke_page(
-        self, messages: list[SystemMessage | HumanMessage], page_number: int
+        self,
+        messages: list[SystemMessage | HumanMessage],
+        page_number: int,
+        deadline: float,
     ) -> PageExtractionOutput:
-        for attempt in range(3):
+        if self._provider != "groq":
+            return self._request_page(
+                self._structured_llm, messages, deadline, OPENAI_TIMEOUT_SECONDS
+            )
+
+        for attempt in range(1, _GROQ_PAGE_ATTEMPTS + 1):
             try:
-                return self._structured_llm.invoke(messages)
-            except BadRequestError as exc:
-                body = exc.body
-                error = body.get("error", body) if isinstance(body, dict) else {}
-                if not isinstance(error, dict) or error.get("code") != "json_validate_failed":
-                    raise
-                if attempt == 2:
+                return self._request_page(
+                    self._structured_llm, messages, deadline, _GROQ_PAGE_TIMEOUT_SECONDS
+                )
+            except Exception as exc:
+                if not _can_retry_groq(exc):
                     raise
                 logger.warning(
-                    "Groq rejected the generated JSON on page %s; retrying (%s of 2)",
+                    "Groq failed on page %s (attempt %s of %s, %s, HTTP status=%s)",
                     page_number,
-                    attempt + 1,
+                    attempt,
+                    _GROQ_PAGE_ATTEMPTS,
+                    type(exc).__name__,
+                    exc.status_code if isinstance(exc, APIStatusError) else "none",
                 )
+                if attempt == _GROQ_PAGE_ATTEMPTS:
+                    if self._fallback_llm is None:
+                        raise
+                    logger.info("Using OpenAI fallback for extraction on page %s", page_number)
+                    return self._request_page(
+                        self._fallback_llm, messages, deadline, OPENAI_TIMEOUT_SECONDS
+                    )
+
+                delay = _groq_retry_delay(exc)
+                if delay >= deadline - time.monotonic():
+                    raise TimeoutError(
+                        "La espera solicitada por Groq supera el tiempo disponible."
+                    ) from exc
+                if delay:
+                    time.sleep(delay)
+
+    @staticmethod
+    def _request_page(
+        model: Runnable,
+        messages: list[SystemMessage | HumanMessage],
+        deadline: float,
+        timeout: float,
+    ) -> PageExtractionOutput:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("La extracción superó el tiempo límite acotado.")
+        result = model.invoke(messages, timeout=min(remaining, timeout))
+        if not isinstance(result, PageExtractionOutput):
+            raise OutputParserException("La respuesta no contiene una extracción válida.")
+        return result
 
     def run(
         self, pdf_bytes: bytes, course_code: str, course_name: str

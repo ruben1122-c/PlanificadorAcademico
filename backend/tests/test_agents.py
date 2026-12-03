@@ -1,11 +1,17 @@
+import json
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from uuid import uuid4
 
+import httpx
 import pymupdf
+from groq import APITimeoutError, RateLimitError
+from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI
 
 from app.domain.exceptions import ExternalServiceError
+from app.infrastructure.config import LLMConfig
 from app.infrastructure.groq_principal import Delegation, GroqPrincipal
 from app.domain.planning_rules import PlanningActivity, StudyWindow
 from app.infrastructure.study_planning_graph import (
@@ -105,12 +111,80 @@ class DocumentalTest(unittest.TestCase):
 
     def test_provider_failure_is_reported_as_extraction_error(self):
         with patch("app.infrastructure.chat_model.ChatGroq") as groq:
-            groq.return_value.with_structured_output.return_value.invoke.side_effect = TimeoutError
+            invoke = groq.return_value.with_structured_output.return_value.invoke
+            invoke.side_effect = APITimeoutError(httpx.Request("POST", "https://example.test"))
             with self.assertRaises(ExternalServiceError):
                 SyllabusExtractionPipeline("test", "test").run(
                     self.syllabus_pdf(), "ARQ", "Arquitectura"
                 )
-        self.assertEqual(groq.call_args.kwargs["max_retries"], 1)
+        self.assertEqual(invoke.call_count, 2)
+        self.assertEqual(groq.call_args.kwargs["max_retries"], 0)
+
+    def test_fallback_sends_only_the_failed_page_and_resumes_groq(self):
+        requests: list[tuple[str, str]] = []
+
+        def reply(request: httpx.Request) -> httpx.Response:
+            payload = json.loads(request.content)
+            prompt = payload["messages"][-1]["content"]
+            provider = "groq" if request.url.host == "api.groq.com" else "openai"
+            requests.append((provider, prompt))
+            if len(requests) == 1:
+                return httpx.Response(400, json={"error": {"code": "json_validate_failed"}})
+            if len(requests) == 2:
+                return httpx.Response(429, json={"error": {"message": "Rate limit"}})
+            day = 18 if provider == "openai" else 20
+            extracted = PageExtractionOutput(activities=[
+                ExtractedActivitySchema(
+                    title="Proyecto final", activity_type="project",
+                    due_date=f"2026-12-{day}",
+                    evidence_quote=f"Proyecto final: entrega el {day} de diciembre de 2026",
+                )
+            ])
+            return httpx.Response(200, json={
+                "id": "completion", "object": "chat.completion", "created": 0,
+                "model": payload["model"], "choices": [{
+                    "index": 0, "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": extracted.model_dump_json()},
+                }],
+            })
+
+        with httpx.Client(transport=httpx.MockTransport(reply)) as client, patch(
+            "app.infrastructure.chat_model.ChatGroq",
+            side_effect=lambda **kwargs: ChatGroq(http_client=client, **kwargs),
+        ), patch(
+            "app.infrastructure.chat_model.ChatOpenAI",
+            side_effect=lambda **kwargs: ChatOpenAI(http_client=client, **kwargs),
+        ):
+            result = SyllabusExtractionPipeline(
+                "test", "test", fallback=LLMConfig("openai", "test", "gpt-5-mini")
+            ).run(self.syllabus_pdf(), "ARQ", "Arquitectura")
+
+        self.assertEqual([provider for provider, _ in requests], ["groq", "groq", "openai", "groq"])
+        self.assertEqual(requests[0][1], requests[1][1])
+        self.assertEqual(requests[1][1], requests[2][1])
+        self.assertIn("Página 2", requests[3][1])
+        self.assertEqual([activity["source_page"] for activity in result["activities"]], [1, 2])
+        self.assertTrue(all(activity["evidence_valid"] for activity in result["activities"]))
+
+    def test_groq_retry_honors_retry_after_then_continues_without_openai(self):
+        response = httpx.Response(
+            429, headers={"Retry-After": "3"},
+            request=httpx.Request("POST", "https://example.test"),
+        )
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq, patch(
+            "app.infrastructure.chat_model.ChatOpenAI"
+        ) as openai, patch("app.infrastructure.syllabus_extraction_graph.time.sleep") as sleep:
+            groq.return_value.with_structured_output.return_value.invoke.side_effect = [
+                RateLimitError("Rate limit", response=response, body=None),
+                PageExtractionOutput(),
+                PageExtractionOutput(),
+            ]
+            pipeline = SyllabusExtractionPipeline(
+                "test", "test", fallback=LLMConfig("openai", "test", "gpt-5-mini")
+            )
+            pipeline.run(self.syllabus_pdf(), "ARQ", "Arquitectura")
+            sleep.assert_called_once_with(3)
+            openai.return_value.with_structured_output.return_value.invoke.assert_not_called()
 
 
 class PlannerTest(unittest.TestCase):

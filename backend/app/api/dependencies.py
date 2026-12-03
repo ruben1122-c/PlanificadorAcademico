@@ -12,6 +12,7 @@ from app.domain.models import AuthenticatedUser
 from app.infrastructure.config import (
     get_database_url,
     get_llm_config,
+    get_openai_config,
     get_supabase_config,
     get_supabase_storage_config,
     get_worker_config,
@@ -74,6 +75,7 @@ def get_extraction_service() -> ExtractionService:
         model_name=llm_config.model,
         job_timeout_seconds=worker_config.job_timeout_seconds,
         provider=llm_config.provider,
+        fallback=get_openai_config() if llm_config.provider == "groq" else None,
     )
     return ExtractionService(
         course_repository=PostgresCourseRepository(database_url=database_url),
