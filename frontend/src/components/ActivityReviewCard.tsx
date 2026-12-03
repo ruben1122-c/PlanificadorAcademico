@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import type {
   ActivityReviewPayload,
   ActivityType,
@@ -63,7 +63,6 @@ interface ActivityReviewCardProps {
     activityId: string,
     payload: ActivityReviewPayload,
   ) => Promise<void>;
-  onValidationError: (message: string) => void;
 }
 
 export function ActivityReviewCard({
@@ -74,19 +73,44 @@ export function ActivityReviewCard({
   onCancelEdit,
   onQuickReview,
   onSaveEdit,
-  onValidationError,
 }: ActivityReviewCardProps) {
   const [editTitle, setEditTitle] = useState("");
   const [editType, setEditType] = useState<ActivityType>("assignment");
   const [editWeight, setEditWeight] = useState("");
   const [editEstimatedMinutes, setEditEstimatedMinutes] = useState("");
-  const [editDueAt, setEditDueAt] = useState("");
+  const [editDueDate, setEditDueDate] = useState("");
+  const [editDueTime, setEditDueTime] = useState("");
+  const [showTime, setShowTime] = useState(false);
   const [editNotes, setEditNotes] = useState("");
+  const [attemptedSave, setAttemptedSave] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [reviewDecision, setReviewDecision] = useState<"approved" | "edited">(
     "edited",
   );
+  const dateLabel = act.activity_type === "exam" ? "Fecha del examen" : "Fecha de evaluación";
+  const confirmedDate = act.due_at ? new Date(act.due_at) : null;
+  const parsedDueAt = editDueDate
+    ? toIsoWithLocalOffset(`${editDueDate}T${editDueTime || "23:59"}`)
+    : null;
+  const minutes = Number(editEstimatedMinutes);
+  const weight = editWeight.trim() === "" ? null : Number(editWeight);
+  const fieldErrors = {
+    date: parsedDueAt ? null : "Selecciona una fecha.",
+    minutes: Number.isInteger(minutes) && minutes >= 1 && minutes <= 10080
+      ? null
+      : "Ingresa un número entero entre 1 y 10 080 minutos.",
+    title: editTitle.trim() ? null : "Escribe el título de la actividad.",
+    weight: weight === null || (Number.isFinite(weight) && weight >= 0 && weight <= 100)
+      ? null
+      : "Ingresa un porcentaje entre 0 y 100.",
+  };
+  const firstInvalidField = Object.keys(fieldErrors).find(
+    (field) => fieldErrors[field as keyof typeof fieldErrors],
+  );
 
   function openEditor(decision: "approved" | "edited") {
+    setAttemptedSave(false);
+    setSaveError(null);
     setReviewDecision(decision);
     setEditTitle(act.title);
     setEditType(act.activity_type);
@@ -97,48 +121,42 @@ export function ActivityReviewCard({
       act.estimated_minutes !== null ? String(act.estimated_minutes) : "",
     );
     const extractedTime = act.due_time?.match(/^([01]\d|2[0-3]):[0-5]\d/)?.[0];
-    setEditDueAt(
-      toDateTimeLocalValue(act.due_at) ||
-        (act.due_date ? `${act.due_date}T${extractedTime ?? "23:59"}` : ""),
-    );
+    const [confirmedDay, confirmedTime] = toDateTimeLocalValue(act.due_at).split("T");
+    const time = confirmedDay
+      ? (confirmedTime === "23:59" ? "" : confirmedTime)
+      : extractedTime ?? "";
+    setEditDueDate(confirmedDay || act.due_date || "");
+    setEditDueTime(time);
+    setShowTime(Boolean(time));
     setEditNotes(act.review_notes ?? "");
     onStartEdit();
   }
 
-  async function handleSave() {
-    const parsedWeight =
-      editWeight.trim() === "" ? null : Number.parseFloat(editWeight);
-    const parsedEstimatedMinutes =
-      editEstimatedMinutes.trim() === ""
-        ? null
-        : Number.parseInt(editEstimatedMinutes, 10);
-    const parsedDueAt = toIsoWithLocalOffset(editDueAt);
-    if (!parsedDueAt || !parsedEstimatedMinutes || parsedEstimatedMinutes <= 0) {
-      onValidationError(
-        "Confirma el vencimiento e indica una duración mayor a cero.",
-      );
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isSaving) return;
+    setAttemptedSave(true);
+    setSaveError(null);
+    if (firstInvalidField) {
+      const input = event.currentTarget.elements.namedItem(firstInvalidField);
+      if (input instanceof HTMLInputElement) input.focus();
       return;
     }
 
-    await onSaveEdit(act.id, {
-      review_status: reviewDecision,
-      title: editTitle,
-      activity_type: editType,
-      weight_percentage:
-        parsedWeight !== null && !Number.isNaN(parsedWeight)
-          ? parsedWeight
-          : null,
-      clear_weight: editWeight.trim() === "",
-      estimated_minutes:
-        parsedEstimatedMinutes !== null &&
-        !Number.isNaN(parsedEstimatedMinutes)
-          ? parsedEstimatedMinutes
-          : null,
-      clear_estimated_minutes: editEstimatedMinutes.trim() === "",
-      due_at: parsedDueAt,
-      clear_due_at: editDueAt.trim() === "",
-      review_notes: editNotes.trim() || null,
-    });
+    try {
+      await onSaveEdit(act.id, {
+        review_status: reviewDecision,
+        title: editTitle.trim(),
+        activity_type: editType,
+        weight_percentage: weight,
+        clear_weight: weight === null,
+        estimated_minutes: minutes,
+        due_at: parsedDueAt,
+        review_notes: editNotes.trim() || null,
+      });
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "No se pudieron guardar los cambios.");
+    }
   }
 
   return (
@@ -169,8 +187,13 @@ export function ActivityReviewCard({
 
       <div className="activity-meta">
         <span>
-          <strong>Fecha en el sílabo:</strong> {act.due_date ?? "Sin fecha"}
-          {act.due_time ? ` (${act.due_time})` : ""}
+          <strong>{dateLabel}:</strong>{" "}
+          {confirmedDate
+            ? confirmedDate.toLocaleString("es", {
+                dateStyle: "short",
+                ...(toDateTimeLocalValue(act.due_at).endsWith("T23:59") ? {} : { timeStyle: "short" }),
+              })
+            : "Por definir"}
         </span>
         <span>
           <strong>Ponderación:</strong>{" "}
@@ -182,24 +205,14 @@ export function ActivityReviewCard({
             ? `${act.estimated_minutes} min`
             : "Sin estimación"}
         </span>
-        <span>
-          <strong>Vencimiento para tu plan:</strong>{" "}
-          {act.due_at
-            ? new Date(act.due_at).toLocaleString("es", {
-                dateStyle: "short",
-                timeStyle: "short",
-              })
-            : "Pendiente de confirmar"}
-          {act.due_at && !act.due_date && " · Fecha ingresada por ti"}
-        </span>
-        <span>
-          <strong>Página:</strong> {act.source_page}
-        </span>
       </div>
 
-      <blockquote className="evidence-quote">
-        &ldquo;{act.evidence_quote}&rdquo;
-      </blockquote>
+      <details className="activity-evidence">
+        <summary>Ver evidencia · Página {act.source_page}</summary>
+        <blockquote className="evidence-quote">
+          &ldquo;{act.evidence_quote}&rdquo;
+        </blockquote>
+      </details>
 
       {act.review_notes && (
         <div className="course-card-meta">
@@ -216,7 +229,7 @@ export function ActivityReviewCard({
             onClick={() => openEditor("approved")}
           >
             {act.due_at
-              ? "Editar vencimiento"
+              ? "Editar fecha"
               : act.due_date
                 ? "Confirmar fecha"
                 : "Agregar fecha"}
@@ -241,19 +254,108 @@ export function ActivityReviewCard({
       )}
 
       {isEditing && (
-        <div className="edit-box">
+        <form className="edit-box" noValidate onSubmit={(event) => void handleSave(event)}>
+          <p className="form-help">Los campos con * son obligatorios.</p>
+          {attemptedSave && firstInvalidField && (
+            <p className="alert alert--error" role="alert">
+              Revisa los campos marcados antes de guardar.
+            </p>
+          )}
+          {saveError && <p className="alert alert--error" role="alert">{saveError}</p>}
+
+          <div className="form-field">
+            <label className="form-label" htmlFor={`edit-due-at-${act.id}`}>
+              {dateLabel} *
+            </label>
+            <input
+              id={`edit-due-at-${act.id}`}
+              name="date"
+              className="form-input"
+              type="date"
+              required
+              value={editDueDate}
+              aria-invalid={attemptedSave && Boolean(fieldErrors.date)}
+              aria-describedby={attemptedSave && fieldErrors.date ? `date-error-${act.id}` : undefined}
+              onChange={(e) => setEditDueDate(e.target.value)}
+            />
+            {attemptedSave && fieldErrors.date && (
+              <small id={`date-error-${act.id}`} className="activity-field-error">{fieldErrors.date}</small>
+            )}
+            {parsedDueAt && (
+              <small className="form-help">{new Date(parsedDueAt).toLocaleDateString("es", { dateStyle: "full" })}</small>
+            )}
+          </div>
+
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              aria-expanded={showTime}
+              aria-controls={`edit-time-field-${act.id}`}
+              onClick={() => {
+                if (showTime) setEditDueTime("");
+                setShowTime(!showTime);
+              }}
+            >
+              {showTime ? "Quitar hora" : "Agregar hora (opcional)"}
+            </button>
+          </div>
+          <div className="form-field" id={`edit-time-field-${act.id}`} hidden={!showTime}>
+            <label className="form-label" htmlFor={`edit-time-${act.id}`}>Hora (opcional)</label>
+            <input
+              id={`edit-time-${act.id}`}
+              aria-describedby={`due-at-help-${act.id}`}
+              className="form-input"
+              type="time"
+              value={editDueTime}
+              onChange={(e) => setEditDueTime(e.target.value)}
+            />
+            <small id={`due-at-help-${act.id}`} className="form-help">
+              Si no indicas una hora, el plan usa el final del día.
+            </small>
+          </div>
+
           <div className="form-grid-2">
             <div className="form-field">
+              <label className="form-label" htmlFor={`edit-minutes-${act.id}`}>
+                Estimación (minutos) *
+              </label>
+              <input
+                id={`edit-minutes-${act.id}`}
+                name="minutes"
+                className="form-input"
+                type="number"
+                min={1}
+                max={10080}
+                required
+                value={editEstimatedMinutes}
+                aria-invalid={attemptedSave && Boolean(fieldErrors.minutes)}
+                aria-describedby={attemptedSave && fieldErrors.minutes ? `minutes-error-${act.id}` : undefined}
+                onChange={(e) => setEditEstimatedMinutes(e.target.value)}
+                placeholder="Ej. 120"
+              />
+              {attemptedSave && fieldErrors.minutes && (
+                <small id={`minutes-error-${act.id}`} className="activity-field-error">{fieldErrors.minutes}</small>
+              )}
+            </div>
+            <div className="form-field">
               <label className="form-label" htmlFor={`edit-title-${act.id}`}>
-                Título
+                Título *
               </label>
               <input
                 id={`edit-title-${act.id}`}
+                name="title"
                 className="form-input"
                 type="text"
+                required
                 value={editTitle}
+                aria-invalid={attemptedSave && Boolean(fieldErrors.title)}
+                aria-describedby={attemptedSave && fieldErrors.title ? `title-error-${act.id}` : undefined}
                 onChange={(e) => setEditTitle(e.target.value)}
               />
+              {attemptedSave && fieldErrors.title && (
+                <small id={`title-error-${act.id}`} className="activity-field-error">{fieldErrors.title}</small>
+              )}
             </div>
 
             <div className="form-field">
@@ -280,48 +382,20 @@ export function ActivityReviewCard({
               </label>
               <input
                 id={`edit-weight-${act.id}`}
+                name="weight"
                 className="form-input"
                 type="number"
                 min={0}
                 max={100}
-                step="0.1"
+                step="any"
                 value={editWeight}
+                aria-invalid={attemptedSave && Boolean(fieldErrors.weight)}
+                aria-describedby={attemptedSave && fieldErrors.weight ? `weight-error-${act.id}` : undefined}
                 onChange={(e) => setEditWeight(e.target.value)}
               />
-            </div>
-
-            <div className="form-field">
-              <label className="form-label" htmlFor={`edit-minutes-${act.id}`}>
-                Estimación (minutos)
-              </label>
-              <input
-                id={`edit-minutes-${act.id}`}
-                className="form-input"
-                type="number"
-                min={1}
-                max={10080}
-                value={editEstimatedMinutes}
-                onChange={(e) => setEditEstimatedMinutes(e.target.value)}
-                placeholder="Ej. 120"
-              />
-            </div>
-
-            <div className="form-field">
-              <label className="form-label" htmlFor={`edit-due-at-${act.id}`}>
-                Fecha y hora para tu plan
-              </label>
-              <input
-                id={`edit-due-at-${act.id}`}
-                aria-describedby={`due-at-help-${act.id}`}
-                className="form-input"
-                type="datetime-local"
-                value={editDueAt}
-                onChange={(e) => setEditDueAt(e.target.value)}
-              />
-              <small id={`due-at-help-${act.id}`} className="form-help">
-                Hora local. Si el docente cambió la fecha, usa el nuevo
-                vencimiento.
-              </small>
+              {attemptedSave && fieldErrors.weight && (
+                <small id={`weight-error-${act.id}`} className="activity-field-error">{fieldErrors.weight}</small>
+              )}
             </div>
           </div>
 
@@ -340,10 +414,9 @@ export function ActivityReviewCard({
 
           <div className="btn-row">
             <button
-              type="button"
+              type="submit"
               className="btn btn-primary btn-sm"
               disabled={isSaving}
-              onClick={() => void handleSave()}
             >
               {isSaving ? "Guardando..." : "Guardar cambios"}
             </button>
@@ -356,7 +429,7 @@ export function ActivityReviewCard({
               Cancelar
             </button>
           </div>
-        </div>
+        </form>
       )}
     </article>
   );

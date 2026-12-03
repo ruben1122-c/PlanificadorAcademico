@@ -346,10 +346,6 @@ export function SyllabusSection({
         prev.map((item) => (item.id === updated.id ? updated : item)),
       );
       setEditingActivityId(null);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Error editando la actividad",
-      );
     } finally {
       setSavingReviewId(null);
     }
@@ -502,7 +498,6 @@ export function SyllabusSection({
                   onCancelEdit={() => setEditingActivityId(null)}
                   onQuickReview={handleQuickReview}
                   onSaveEdit={handleSaveEdit}
-                  onValidationError={setError}
                 />
               ))}
             </div>
