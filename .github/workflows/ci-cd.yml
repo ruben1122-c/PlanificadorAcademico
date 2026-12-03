@@ -97,12 +97,12 @@ jobs:
       - name: Preparar SSH
         env:
           VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
-          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$VM_HOST" >> ~/.ssh/known_hosts
+          printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
           printf 'Host *\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n' > ~/.ssh/config
 
       - name: Copiar compose a la VM
@@ -119,7 +119,8 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | ssh "$SSH_TARGET" \
             "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
           ssh "$SSH_TARGET" "cd ~/planificador && IMAGE_TAG='$IMAGE_TAG' docker compose pull \
-            && IMAGE_TAG='$IMAGE_TAG' docker compose up -d && docker image prune -f"
+            && IMAGE_TAG='$IMAGE_TAG' docker compose up -d && docker image prune -af --filter 'until=168h'"
+          ssh "$SSH_TARGET" "docker logout ghcr.io"
 
       - name: Verificar salud
         run: |

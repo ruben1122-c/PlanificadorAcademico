@@ -1,7 +1,14 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   web:
     image: ghcr.io/${GHCR_OWNER}/planificador-web:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "80:80"
       - "443:443"
@@ -16,11 +23,13 @@ services:
   api:
     image: ghcr.io/${GHCR_OWNER}/planificador-api:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     env_file: .env
 
   worker:
     image: ghcr.io/${GHCR_OWNER}/planificador-api:${IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *default-logging
     env_file: .env
     command: ["python", "-m", "app.worker"]
 

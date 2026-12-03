@@ -2,9 +2,9 @@
 
 Una sola VM de Azure ejecuta tres contenedores: `web` (Caddy con el frontend y proxy de `/api`), `api` y `worker`. GitHub Actions construye las imágenes, las publica en GHCR y las despliega por SSH.
 
-Variables usadas en esta guía: `SITE_ADDRESS` (host público de la VM), `IMAGE_TAG`, `GHCR_OWNER`, y los secretos de GitHub `VM_HOST`, `VM_USER` y `VM_SSH_KEY`.
+Variables usadas en esta guía: `SITE_ADDRESS` (host público de la VM), `IMAGE_TAG`, `GHCR_OWNER`, y los secretos de GitHub `VM_HOST`, `VM_USER`, `VM_SSH_KEY` y `VM_KNOWN_HOSTS`.
 
-> **Costo:** una VM `Standard_B2s` (2 vCPU, 4 GB) cuesta unos 30–40 USD al mes en una cuenta de pago por uso. Si tu cuenta no tiene créditos, usa `Standard_B1ms` (2 GB) solo para pruebas. Para dejar de pagar cómputo sin borrar nada: `az vm deallocate -g rg-planificador -n vm-planificador`. La IP pública Standard sigue cobrando una tarifa pequeña.
+> **Costo:** una VM `Standard_B2s` (2 vCPU, 4 GB) cuesta unos 30–40 USD al mes en una cuenta de pago por uso. Si tu cuenta no tiene créditos, usa `Standard_B1ms` (2 GB) solo para pruebas. Para dejar de pagar cómputo sin borrar nada: `az vm deallocate -g rg-planificador -n vm-planificador`. El disco y la IP pública Standard siguen cobrando una tarifa pequeña.
 
 ## 1. Crear la VM
 
@@ -64,17 +64,23 @@ DATABASE_URL="<url de producción>" python -m scripts.apply_migrations
 
 ## 6. Secretos de GitHub
 
-Crea una llave solo para el despliegue y autorízala en la VM:
+Crea una llave solo para el despliegue, fuera del repositorio, y autorízala en la VM:
 
 ```bash
-ssh-keygen -t ed25519 -f deploy_key -N "" -C "github-deploy"
-ssh-copy-id -f -i deploy_key.pub azureuser@<nombre>.eastus.cloudapp.azure.com
-gh secret set VM_HOST --body "<nombre>.eastus.cloudapp.azure.com"
-gh secret set VM_USER --body "azureuser"
-gh secret set VM_SSH_KEY < deploy_key
+ssh-keygen -t ed25519 -f ~/.ssh/planificador_deploy -N "" -C "github-deploy"
+ssh-copy-id -f -i ~/.ssh/planificador_deploy.pub azureuser@<nombre>.eastus.cloudapp.azure.com
 ```
 
-Guarda `deploy_key` fuera del repositorio (o bórrala) y no la subas a Git.
+Carga los secretos (desde la carpeta del repositorio, o añade `-R <owner>/<repo>`):
+
+```bash
+gh secret set VM_HOST --body "<nombre>.eastus.cloudapp.azure.com"
+gh secret set VM_USER --body "azureuser"
+gh secret set VM_SSH_KEY < ~/.ssh/planificador_deploy
+ssh-keyscan -t ed25519 <nombre>.eastus.cloudapp.azure.com | gh secret set VM_KNOWN_HOSTS
+```
+
+`VM_KNOWN_HOSTS` fija la huella de la VM para que el pipeline rechace un servidor distinto. Confía en la huella tal como la ve tu máquina en este momento, así que ejecútalo desde una red de confianza y, si quieres, compara con `ssh-keygen -lf` de lo que guardaste al conectar en el paso 2.
 
 ## 7. Desplegar
 
@@ -88,13 +94,17 @@ cd ~/planificador && docker compose ps && docker compose logs -f --tail=100 api 
 
 ## 8. Rollback
 
-En la VM, con el SHA de un despliegue anterior (visible en GitHub Actions o en GHCR):
+La forma recomendada es volver a ejecutar el despliegue de un commit anterior: en GitHub, **Actions → CI/CD → run de ese commit → Re-run jobs**. Así el pipeline usa un token nuevo y vuelve a descargar la imagen de ese SHA.
+
+Si la imagen de ese SHA todavía está en la VM (el pipeline conserva siete días las imágenes sin uso), puedes volver sin descargar nada:
 
 ```bash
 cd ~/planificador
-IMAGE_TAG=<sha anterior> docker compose pull
+docker images --format '{{.Repository}}:{{.Tag}}' | grep planificador
 IMAGE_TAG=<sha anterior> docker compose up -d
 ```
+
+El pipeline cierra la sesión de GHCR al terminar, por lo que un `docker compose pull` manual falla con `denied`: usa la opción de Re-run.
 
 ## Seguridad
 
