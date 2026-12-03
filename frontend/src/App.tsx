@@ -260,15 +260,49 @@ export function App() {
     if (workspaceRef.current.courseId === courseId) navigate(coursesLocation, "replace");
   }
 
+  const showAuthScreen = !authLoading && (!token || !user);
+
+  if (showAuthScreen) {
+    return (
+      <LoginForm
+        onLoginSuccess={handleLoginSuccess}
+        healthOnline={healthOnline}
+        healthLoading={healthLoading}
+        healthError={healthError}
+        onRetryHealth={() => void verifyHealth()}
+        sessionNotice={sessionNotice}
+      />
+    );
+  }
+
   return (
     <div className="app-shell">
       <header className="app-header">
         <div className="app-header-inner">
-          <div className="brand-block">
-            <h1 className="brand-title">Planificador Académico</h1>
-            <p className="brand-subtitle">
-              Gestión de cursos, sílabos y cronograma de estudio
-            </p>
+          <div className="app-brand">
+            <span className="app-brand-mark" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path
+                  d="M12 3L2 8l10 5 10-5-10-5z"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M6 10.5V16c0 1.66 2.69 3 6 3s6-1.34 6-3v-5.5"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </span>
+            <div className="brand-block">
+              <h1 className="brand-title">Planificador Académico</h1>
+              <p className="brand-subtitle">
+                Gestión de cursos, sílabos y cronograma de estudio
+              </p>
+            </div>
           </div>
 
           <div className="header-actions">
@@ -304,7 +338,11 @@ export function App() {
 
             {!authLoading && token && user && (
               <>
-                <span className="user-pill" title={user.email}>
+                <span className="user-pill user-pill--account" title={user.email}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="1.8" />
+                    <path d="M5 20a7 7 0 0 1 14 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                  </svg>
                   <strong>{user.email}</strong>
                 </span>
                 <button
@@ -467,17 +505,11 @@ export function App() {
         </div>
       )}
 
-      {(authLoading || !token || !user) && (
+      {authLoading && (
         <main className="app-main">
-          {authLoading ? (
-            <div className="loading-state" role="status">
-              Verificando sesión...
-            </div>
-          ) : (
-            <div className="auth-container">
-              <LoginForm onLoginSuccess={handleLoginSuccess} />
-            </div>
-          )}
+          <div className="loading-state" role="status">
+            Verificando sesión...
+          </div>
         </main>
       )}
     </div>

@@ -30,6 +30,27 @@ function toIsoWithLocalOffset(localValue: string): string | null {
   return `${trimmed}:00${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
 }
 
+function computeTotalMinutes(intervals: IntervalDraft[]): number {
+  let total = 0;
+  for (const item of intervals) {
+    if (!item.startLocal || !item.endLocal) continue;
+    const start = Date.parse(item.startLocal);
+    const end = Date.parse(item.endLocal);
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+      total += Math.round((end - start) / 60_000);
+    }
+  }
+  return total;
+}
+
+function formatTotalDuration(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) return `${minutes} min`;
+  if (minutes === 0) return `${hours} h`;
+  return `${hours} h ${minutes} min`;
+}
+
 export function AvailabilitySection({ token }: AvailabilitySectionProps) {
   const [intervals, setIntervals] = useState<IntervalDraft[]>([]);
   const [loading, setLoading] = useState(true);
@@ -126,33 +147,39 @@ export function AvailabilitySection({ token }: AvailabilitySectionProps) {
     }
   }
 
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const totalMinutes = computeTotalMinutes(intervals);
+
   return (
     <div className="card">
       <div className="card-header">
         <div>
           <h2 className="card-title">Disponibilidad de estudio</h2>
           <p className="card-subtitle">
-            Los horarios se muestran en {Intl.DateTimeFormat().resolvedOptions().timeZone}.
+            Registra los bloques horarios en los que puedes estudiar antes de generar tu cronograma.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={handleAddInterval}
-          disabled={loading}
-        >
-          + Agregar intervalo
-        </button>
+        <div className="btn-row">
+          <span className="badge badge--neutral">{timezone}</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={handleAddInterval}
+            disabled={loading}
+          >
+            + Agregar intervalo
+          </button>
+        </div>
       </div>
 
       {error && (
-        <div className="alert alert--error" role="alert" style={{ marginBottom: "1rem" }}>
+        <div className="alert alert--error alert--mb" role="alert">
           {error}
         </div>
       )}
 
       {message && (
-        <div className="alert alert--success" role="status" style={{ marginBottom: "1rem" }}>
+        <div className="alert alert--success alert--mb" role="status">
           {message}
         </div>
       )}
@@ -228,14 +255,21 @@ export function AvailabilitySection({ token }: AvailabilitySectionProps) {
             </div>
           )}
 
-          <div className="btn-row">
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={saving}
-            >
-              {saving ? "Guardando..." : "Guardar disponibilidad"}
-            </button>
+          <div className="availability-summary">
+            <div className="btn-row">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={saving}
+              >
+                {saving ? "Guardando..." : "Guardar disponibilidad"}
+              </button>
+            </div>
+            {totalMinutes > 0 && (
+              <span className="availability-total">
+                Total disponible: <strong>{formatTotalDuration(totalMinutes)}</strong>
+              </span>
+            )}
           </div>
         </form>
       )}
