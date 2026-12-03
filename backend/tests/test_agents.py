@@ -40,6 +40,54 @@ class PrincipalTest(unittest.TestCase):
 
 
 class DocumentalTest(unittest.TestCase):
+    def test_table_keeps_distinct_evaluations_and_validates_evidence_in_row_order(self):
+        with pymupdf.open() as pdf:
+            page = pdf.new_page()
+            page.insert_text((48, 55), "Las filas son evaluaciones del curso.")
+            for x in (48, 290, 460):
+                page.draw_line((x, 72), (x, 168))
+            for y in (72, 96, 120, 144, 168):
+                page.draw_line((48, y), (460, y))
+            for y, value in zip((88, 112, 136, 160), (
+                "Evaluacion", "Practica de taller", "Practica de taller", "Hito integrador",
+            )):
+                page.insert_text((54, y), value)
+            for y, value in zip((88, 112, 136, 160), (
+                "Codigo y fecha", "PTL1 18/12/2026", "PTL2", "HIT1",
+            )):
+                page.insert_text((296, y), value)
+            pdf_bytes = pdf.tobytes()
+
+        expected = [
+            ("Practica de taller (PTL1)", "assignment", "Practica de taller PTL1 18/12/2026", "2026-12-18"),
+            ("Practica de taller (PTL2)", "assignment", "Practica de taller PTL2", None),
+            ("Hito integrador (HIT1)", "other", "Hito integrador HIT1", None),
+        ]
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
+            llm = groq.return_value.with_structured_output.return_value
+            llm.invoke.return_value = PageExtractionOutput(activities=[
+                ExtractedActivitySchema(
+                    title=title, activity_type=category, evidence_quote=quote, due_date=due,
+                )
+                for title, category, quote, due in expected
+            ])
+            result = SyllabusExtractionPipeline("test", "test").run(
+                pdf_bytes, "ARQ", "Arquitectura"
+            )
+
+        messages, = llm.invoke.call_args.args
+        self.assertIn("usa other", messages[0].content)
+        prompt = messages[1].content
+        self.assertIn('["Practica de taller", "PTL1 18/12/2026"]', prompt)
+        self.assertIn('["Practica de taller", "PTL2"]', prompt)
+        self.assertIn('["Hito integrador", "HIT1"]', prompt)
+        self.assertIn("Las filas son evaluaciones del curso.", prompt)
+        self.assertEqual(prompt.count("PTL1"), 1)
+        self.assertEqual([row["title"] for row in result["activities"]], [r[0] for r in expected])
+        self.assertTrue(all(row["evidence_valid"] for row in result["activities"]))
+        self.assertEqual(result["activities"][0]["due_date"], datetime(2026, 12, 18).date())
+        self.assertIsNone(result["activities"][-1]["due_date"])
+
     def test_real_quote_does_not_validate_unrelated_proposed_date(self):
         quote = "Proyecto final: entrega el 18 de diciembre de 2026"
         result = SyllabusExtractionPipeline._validate_evidence({
