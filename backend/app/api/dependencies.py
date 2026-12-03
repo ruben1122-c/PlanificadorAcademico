@@ -11,7 +11,7 @@ from app.domain.exceptions import AuthenticationError
 from app.domain.models import AuthenticatedUser
 from app.infrastructure.config import (
     get_database_url,
-    get_groq_config,
+    get_llm_config,
     get_supabase_config,
     get_supabase_storage_config,
     get_worker_config,
@@ -64,15 +64,16 @@ def get_document_service() -> DocumentService:
 
 
 def get_extraction_service() -> ExtractionService:
-    """Build ExtractionService wired to Postgres, Storage, and LangGraph+Groq."""
+    """Build ExtractionService wired to Postgres, Storage, and the configured LLM."""
     database_url = get_database_url()
     storage_config = get_supabase_storage_config()
-    groq_config = get_groq_config()
+    llm_config = get_llm_config()
     worker_config = get_worker_config()
     pipeline = SyllabusExtractionPipeline(
-        groq_api_key=groq_config.api_key,
-        model_name=groq_config.model,
+        groq_api_key=llm_config.api_key,
+        model_name=llm_config.model,
         job_timeout_seconds=worker_config.job_timeout_seconds,
+        provider=llm_config.provider,
     )
     return ExtractionService(
         course_repository=PostgresCourseRepository(database_url=database_url),
@@ -83,26 +84,31 @@ def get_extraction_service() -> ExtractionService:
             service_role_key=storage_config.service_role_key,
         ),
         pipeline=pipeline,
-        principal=GroqPrincipal(groq_config.api_key, groq_config.model),
-        model_name=groq_config.model,
+        principal=GroqPrincipal(
+            llm_config.api_key, llm_config.model, provider=llm_config.provider
+        ),
+        model_name=llm_config.model,
         pdf_validator=validate_syllabus_pdf,
     )
 
 
 def get_planning_service() -> PlanningService:
-    """Build PlanningService wired to PostgresPlanningRepository and LangGraph+Groq."""
+    """Build PlanningService wired to PostgresPlanningRepository and the configured LLM."""
     database_url = get_database_url()
-    groq_config = get_groq_config()
+    llm_config = get_llm_config()
     pipeline = StudyPlanningPipeline(
-        groq_api_key=groq_config.api_key,
-        model_name=groq_config.model,
+        groq_api_key=llm_config.api_key,
+        model_name=llm_config.model,
+        provider=llm_config.provider,
     )
     return PlanningService(
         planning_repository=PostgresPlanningRepository(database_url=database_url),
         course_repository=PostgresCourseRepository(database_url=database_url),
         pipeline=pipeline,
-        principal=GroqPrincipal(groq_config.api_key, groq_config.model),
-        model_name=groq_config.model,
+        principal=GroqPrincipal(
+            llm_config.api_key, llm_config.model, provider=llm_config.provider
+        ),
+        model_name=llm_config.model,
     )
 
 

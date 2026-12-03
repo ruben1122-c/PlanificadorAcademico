@@ -3,7 +3,6 @@ from typing import Any, TypedDict
 from uuid import UUID
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
@@ -14,6 +13,7 @@ from app.domain.planning_rules import (
     StudyWindow,
     validate_study_plan,
 )
+from app.infrastructure.chat_model import build_chat_model
 
 _PLANNER_SYSTEM_PROMPT = (
     "Eres un subagente planificador académico experto. "
@@ -62,11 +62,14 @@ class PlanningGraphState(TypedDict):
 class StudyPlanningPipeline:
     """LangGraph workflow orchestrating Groq structured planning and deterministic validation."""
 
-    def __init__(self, groq_api_key: str, model_name: str) -> None:
+    def __init__(
+        self, groq_api_key: str, model_name: str, provider: str = "groq"
+    ) -> None:
         self._model_name = model_name
-        llm = ChatGroq(
-            api_key=groq_api_key,
-            model=model_name,
+        llm = build_chat_model(
+            provider,
+            groq_api_key,
+            model_name,
             temperature=0.0,
             timeout=15,
             max_retries=1,
