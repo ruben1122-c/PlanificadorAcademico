@@ -4,7 +4,7 @@ Una sola VM de Azure ejecuta tres contenedores: `web` (Caddy con el frontend y p
 
 Variables usadas en esta guía: `SITE_ADDRESS` (host público de la VM), `IMAGE_TAG`, `GHCR_OWNER`, y los secretos de GitHub `VM_HOST`, `VM_USER`, `VM_SSH_KEY` y `VM_KNOWN_HOSTS`.
 
-> **Costo:** la cuenta gratuita de Azure incluye 750 horas al mes de una VM `Standard_B1s` (Linux, x64) durante 12 meses. Una suscripción gratuita bloquea muchos tamaños: comprueba cuáles puedes usar en tu región con el comando de abajo. Fuera de la oferta, `Standard_B2s` (4 GB) cuesta unos 30–40 USD al mes. Para dejar de pagar cómputo sin borrar nada: `az vm deallocate -g rg-planificador -n vm-planificador`. El disco y la IP pública Standard siguen cobrando una tarifa pequeña.
+> **Costo:** la cuenta gratuita de Azure incluye 750 horas al mes de una VM `Standard_B1s` o `Standard_B2ats_v2` (Linux, x64) durante 12 meses. En algunas regiones, como `eastus`, `B1s` no está disponible y el tamaño gratuito es `Standard_B2ats_v2`. Una suscripción gratuita bloquea muchos tamaños: comprueba cuáles puedes usar en tu región con el comando de abajo. Fuera de la oferta, `Standard_B2s` (4 GB) cuesta unos 30–40 USD al mes. Para dejar de pagar cómputo sin borrar nada: `az vm deallocate -g rg-planificador -n vm-planificador`. El disco y la IP pública Standard siguen cobrando una tarifa pequeña.
 
 ## 1. Crear la VM
 
@@ -14,14 +14,14 @@ Elige un nombre DNS único (`<nombre>`) y una región que tu suscripción permit
 az vm list-skus --location eastus --resource-type virtualMachines --size Standard_B --query '[?length(restrictions)==`0`].name' -o tsv
 ```
 
-Usa un tamaño **x64** (no `B2pts_v2`, que es Arm64): las imágenes del pipeline solo se construyen para x64.
+Usa `Standard_B1s` o `Standard_B2ats_v2`, siempre **x64** (no `B2pts_v2`, que es Arm64): las imágenes del pipeline solo se construyen para x64.
 
 ```bash
 az login
 az account set --subscription "<id o nombre de la suscripción>"
 az group create -n rg-planificador -l eastus
 az vm create -g rg-planificador -n vm-planificador \
-  --image Ubuntu2204 --size Standard_B1s \
+  --image Ubuntu2204 --size Standard_B2ats_v2 \
   --admin-username azureuser --generate-ssh-keys \
   --public-ip-sku Standard --public-ip-address-dns-name <nombre>
 az vm open-port -g rg-planificador -n vm-planificador --port 80 --priority 1010
@@ -38,7 +38,7 @@ curl -fsSL https://get.docker.com | sudo sh
 sudo usermod -aG docker azureuser
 ```
 
-Con 1 GB de RAM (`Standard_B1s`), añade 2 GB de swap para que el worker no se quede sin memoria:
+Con 1 GB de RAM (`B1s` o `B2ats_v2`), añade 2 GB de swap para que el worker no se quede sin memoria:
 
 ```bash
 sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
