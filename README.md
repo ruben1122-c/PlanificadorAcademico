@@ -1,6 +1,6 @@
 # Planificador Académico
 
-Aplicación de planificación académica con React, FastAPI y LangGraph. La interfaz se comunica con FastAPI. El backend integra Supabase Auth, PostgreSQL, Storage y Groq.
+Aplicación de planificación académica con React, FastAPI y LangGraph. La interfaz se comunica con FastAPI. El backend integra Supabase Auth, PostgreSQL, Storage y un modelo de lenguaje (Groq por defecto u OpenAI).
 
 ## Requisitos previos
 
@@ -19,7 +19,7 @@ Valores esperados para ejecución local:
 - `backend/.env`: `FRONTEND_ORIGIN=http://localhost:5173`
 - `frontend/.env`: `VITE_API_BASE_URL=http://localhost:8000/api/v1`
 
-Para usar cursos y sílabos, completa `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `DATABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y `GROQ_API_KEY` en `backend/.env`. Habilita el inicio de sesión por correo y contraseña en Supabase Auth y crea allí las dos cuentas de prueba. Usa una base de desarrollo para aplicar las migraciones.
+Para usar cursos y sílabos, completa `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `DATABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` y `GROQ_API_KEY` en `backend/.env`. Para usar OpenAI en lugar de Groq, define `LLM_PROVIDER=openai`, `GPT_APIKEY` y, si quieres otro modelo, `OPENAI_MODEL` (por defecto `gpt-5-mini`). Habilita el inicio de sesión por correo y contraseña en Supabase Auth y crea allí las dos cuentas de prueba. Usa una base de desarrollo para aplicar las migraciones.
 
 La sesión web usa una cookie `HttpOnly`. Usa `localhost` para ambos procesos en local. En HTTPS, sirve frontend y API desde el mismo sitio y configura `FRONTEND_ORIGIN` con el origen exacto del frontend. La sesión solicita un nuevo inicio de sesión al vencer.
 

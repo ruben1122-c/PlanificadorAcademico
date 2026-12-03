@@ -5,13 +5,16 @@ from datetime import date
 from typing import Any, Literal, TypedDict
 
 import pymupdf
-from groq import BadRequestError
+from groq import BadRequestError as GroqBadRequestError
 from langchain_core.messages import HumanMessage, SystemMessage
-from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
+from openai import BadRequestError as OpenAIBadRequestError
 from pydantic import BaseModel, Field
 
 from app.domain.exceptions import ExternalServiceError
+from app.infrastructure.chat_model import build_chat_model
+
+BadRequestError = (GroqBadRequestError, OpenAIBadRequestError)
 
 logger = logging.getLogger(__name__)
 
@@ -148,12 +151,14 @@ class SyllabusExtractionPipeline:
         groq_api_key: str,
         model_name: str,
         job_timeout_seconds: int = 120,
+        provider: str = "groq",
     ) -> None:
         self._model_name = model_name
         self._job_timeout_seconds = job_timeout_seconds
-        llm = ChatGroq(
-            api_key=groq_api_key,
-            model=model_name,
+        llm = build_chat_model(
+            provider,
+            groq_api_key,
+            model_name,
             temperature=0.0,
             timeout=15,
             max_retries=1,

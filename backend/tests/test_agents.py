@@ -23,7 +23,7 @@ from app.infrastructure.syllabus_extraction_graph import (
 
 class PrincipalTest(unittest.TestCase):
     def test_accepts_authorized_route_and_rejects_wrong_specialist(self):
-        with patch("app.infrastructure.groq_principal.ChatGroq") as groq:
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
             model = groq.return_value.with_structured_output.return_value
             principal = GroqPrincipal("test", "test")
             model.invoke.return_value = Delegation(subagent="documental")
@@ -53,7 +53,7 @@ class DocumentalTest(unittest.TestCase):
         with pymupdf.open() as pdf:
             pdf.new_page().insert_text((54, 72), quote)
             pdf_bytes = pdf.tobytes()
-        with patch("app.infrastructure.syllabus_extraction_graph.ChatGroq") as groq:
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
             llm = groq.return_value.with_structured_output.return_value
             llm.invoke.return_value = PageExtractionOutput(
                 activities=[ExtractedActivitySchema(
@@ -81,7 +81,7 @@ class DocumentalTest(unittest.TestCase):
             return pdf.tobytes()
 
     def test_conflicting_dates_keep_both_pages(self):
-        with patch("app.infrastructure.syllabus_extraction_graph.ChatGroq") as groq:
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
             llm = groq.return_value.with_structured_output.return_value
             llm.invoke.side_effect = [
                 PageExtractionOutput(activities=[
@@ -104,7 +104,7 @@ class DocumentalTest(unittest.TestCase):
         )
 
     def test_provider_failure_is_reported_as_extraction_error(self):
-        with patch("app.infrastructure.syllabus_extraction_graph.ChatGroq") as groq:
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
             groq.return_value.with_structured_output.return_value.invoke.side_effect = TimeoutError
             with self.assertRaises(ExternalServiceError):
                 SyllabusExtractionPipeline("test", "test").run(
@@ -119,7 +119,7 @@ class PlannerTest(unittest.TestCase):
         end = start + timedelta(hours=1)
         item = PlanningActivity(uuid4(), end, 90)
         slot = StudyWindow(start, end)
-        with patch("app.infrastructure.study_planning_graph.ChatGroq") as groq:
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
             llm = groq.return_value.with_structured_output.return_value
             llm.invoke.return_value = StudyPlanOutput(
                 summary="Bloque de estudio",
