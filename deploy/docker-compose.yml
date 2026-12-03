@@ -1,0 +1,38 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  web:
+    image: ghcr.io/${GHCR_OWNER}/planificador-web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+  api:
+    image: ghcr.io/${GHCR_OWNER}/planificador-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *default-logging
+    env_file: .env
+
+  worker:
+    image: ghcr.io/${GHCR_OWNER}/planificador-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    logging: *default-logging
+    env_file: .env
+    command: ["python", "-m", "app.worker"]
+
+volumes:
+  caddy_data:
+  caddy_config:

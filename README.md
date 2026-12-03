@@ -94,3 +94,7 @@ En **Mis cursos**, el botón **Eliminar** solicita confirmación. El curso y sus
 - Backend, desde `backend/`: `python -m unittest discover -s tests -v`.
 - Frontend, desde `frontend/`: `npm run build`.
 - Contratos HTTP: `http://localhost:8000/docs`.
+
+## Despliegue
+
+La guía para publicar en Azure con CI/CD está en [deploy/README.md](deploy/README.md).
