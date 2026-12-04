@@ -12,6 +12,7 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable
 from langgraph.graph import END, START, StateGraph
+from openai import RateLimitError as OpenAIRateLimitError
 from pydantic import BaseModel, Field, ValidationError
 
 from app.domain.exceptions import ExternalServiceError
@@ -638,9 +639,28 @@ class SyllabusExtractionPipeline:
                     if self._fallback_llm is None:
                         raise
                     logger.info("Using OpenAI fallback for extraction on page %s", page_number)
-                    return self._request_page(
-                        self._fallback_llm, messages, deadline, OPENAI_TIMEOUT_SECONDS
-                    )
+                    try:
+                        return self._request_page(
+                            self._fallback_llm, messages, deadline, OPENAI_TIMEOUT_SECONDS
+                        )
+                    except OpenAIRateLimitError:
+                        # OpenAI has no capacity either (e.g. no credit): give Groq one
+                        # last try once its rate limit window has passed.
+                        delay = _groq_retry_delay(exc)
+                        if not isinstance(exc, RateLimitError) or delay >= (
+                            deadline - time.monotonic()
+                        ):
+                            raise
+                        logger.warning(
+                            "OpenAI is rate limited too on page %s; retrying Groq in %ss",
+                            page_number,
+                            delay,
+                        )
+                        if delay:
+                            time.sleep(delay)
+                        return self._request_page(
+                            self._structured_llm, messages, deadline, _GROQ_PAGE_TIMEOUT_SECONDS
+                        )
 
                 delay = _groq_retry_delay(exc)
                 if delay >= deadline - time.monotonic():
