@@ -40,6 +40,67 @@ class PrincipalTest(unittest.TestCase):
 
 
 class DocumentalTest(unittest.TestCase):
+    def test_reconciles_assessments_across_evaluation_and_schedule_pages(self):
+        statistic = "Prueba de bondad de ajuste chi-cuadrado"
+        practice = "Prueba calificada 1"
+        exams = "Los exámenes parcial y final se realizarán en las semanas 8 y 16."
+        examples = "La evaluación incluye ejemplos tales\ncomo: laboratorios, talleres y proyectos."
+        partial = "Examen Parcial: PAR1"
+        final = "Examen Final: FIN1"
+        practice_group = "Prácticas Calificadas: PRT"
+        summary = "Promedio Final: PF"
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text(
+                (54, 72), f"{statistic}\nIntroducción al método.\n{practice}\nExamen Parcial."
+            )
+            pdf.new_page().insert_text((54, 72), f"IX.\nEVALUACIÓN\n{examples}\n{exams}")
+            pdf.new_page().insert_text(
+                (54, 72), f"{partial}\n{final}\n{practice_group}\n{summary}\n"
+                "PF = PAR1 + FIN1 + PRT1 + PRT2\n"
+                "X. REFERENCIAS BIBLIOGRÁFICAS\nBibliografía"
+            )
+            pdf_bytes = pdf.tobytes()
+        candidates = [
+            [(statistic, "exam", statistic), (practice, "assignment", practice),
+             ("Examen Parcial. Retroalimentación.", "exam", "Examen Parcial.")],
+            [("Examen parcial", "exam", exams), ("Examen final", "exam", exams),
+             ("Laboratorio", "lab", "laboratorios")],
+            [("PAR1", "exam", "PF = PAR1 + FIN1"), ("FIN1", "exam", final),
+             ("Prácticas Calificadas (PRT)", "assignment", practice_group),
+             ("Promedio Final (PF)", "other", summary)],
+        ]
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
+            model = groq.return_value.with_structured_output.return_value
+            model.invoke.side_effect = [
+                PageExtractionOutput(activities=[
+                    ExtractedActivitySchema(title=title, activity_type=kind, evidence_quote=quote)
+                    for title, kind, quote in page
+                ])
+                for page in candidates
+            ]
+            result = SyllabusExtractionPipeline("test", "test").run(pdf_bytes, "ARQ", "Arquitectura")
+
+        activities = result["activities"]
+        self.assertEqual(
+            [row["title"] for row in activities],
+            [practice, "Examen Parcial (PAR1)", "Examen Final (FIN1)"],
+        )
+        self.assertTrue(all(row["evidence_valid"] and row["due_date"] is None for row in activities))
+        self.assertEqual([row["source_page"] for row in activities], [1, 2, 2])
+        self.assertNotIn("duplicate_activity", {c["conflict_type"] for c in result["conflicts"]})
+        messages, = model.invoke.call_args_list[2].args
+        self.assertIn("continuación del apartado de Evaluación", messages[-1].content)
+
+    def test_an_explicitly_graded_statistical_test_remains_an_activity(self):
+        quote = "Prueba de normalidad calificada"
+        result = SyllabusExtractionPipeline._detect_conflicts({
+            "validated_activities": [{
+                "title": "Prueba de normalidad", "activity_type": "assignment",
+                "source_page": 1, "evidence_quote": quote, "evidence_valid": True,
+            }],
+        })
+        self.assertEqual(len(result["validated_activities"]), 1)
+
     def test_table_keeps_distinct_evaluations_and_validates_evidence_in_row_order(self):
         with pymupdf.open() as pdf:
             page = pdf.new_page()
@@ -175,6 +236,14 @@ class DocumentalTest(unittest.TestCase):
             payload = json.loads(request.content)
             prompt = payload["messages"][-1]["content"]
             provider = "groq" if request.url.host == "api.groq.com" else "openai"
+            if provider == "groq":
+                self.assertEqual(payload["reasoning_effort"], "low")
+                response_schema = payload["response_format"]["json_schema"]
+                self.assertTrue(response_schema["strict"])
+                activity_schema = response_schema["schema"]["$defs"]["ExtractedActivitySchema"]
+                self.assertFalse(activity_schema["additionalProperties"])
+                self.assertIn("due_date", activity_schema["required"])
+                self.assertNotIn("default", activity_schema["properties"]["due_date"])
             requests.append((provider, prompt))
             if len(requests) == 1:
                 return httpx.Response(400, json={"error": {"code": "json_validate_failed"}})
@@ -204,7 +273,7 @@ class DocumentalTest(unittest.TestCase):
             side_effect=lambda **kwargs: ChatOpenAI(http_client=client, **kwargs),
         ):
             result = SyllabusExtractionPipeline(
-                "test", "test", fallback=LLMConfig("openai", "test", "gpt-5-mini")
+                "test", "openai/gpt-oss-20b", fallback=LLMConfig("openai", "test", "gpt-5-mini")
             ).run(self.syllabus_pdf(), "ARQ", "Arquitectura")
 
         self.assertEqual([provider for provider, _ in requests], ["groq", "groq", "openai", "groq"])

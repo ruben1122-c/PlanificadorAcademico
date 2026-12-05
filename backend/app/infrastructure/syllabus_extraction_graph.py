@@ -3,6 +3,7 @@ import logging
 import math
 import re
 import time
+import unicodedata
 from datetime import date
 from typing import Any, Literal, TypedDict
 
@@ -10,6 +11,7 @@ import pymupdf
 from groq import APIConnectionError, APIStatusError, BadRequestError, RateLimitError
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.runnables import Runnable
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field, ValidationError
@@ -23,12 +25,43 @@ logger = logging.getLogger(__name__)
 _GROQ_PAGE_TIMEOUT_SECONDS = 15
 _GROQ_PAGE_ATTEMPTS = 2
 _PAGE_INPUT_LIMIT = 12_000
+_GROQ_STRICT_MODELS = {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
 _WHITESPACE_RE = re.compile(r"\s+")
 _SPANISH_DATE_RE = re.compile(r"(\d{1,2}) de ([a-z]+) de (\d{4})")
 _NUMERIC_DATE_RE = re.compile(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})")
 _CITATION_DATE_RE = re.compile(
     r"(?<![\d/-])(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|"
     r"\d{1,2} de [a-z]+ de \d{4})(?![\d/-])"
+)
+_EVALUATION_HEADING = (
+    r"(?:(?:SISTEMA|CRITERIOS|INSTRUMENTOS) DE )?EVALUACI[ÓO]N(?: DEL APRENDIZAJE)?"
+)
+_KNOWN_HEADING = (
+    rf"(?i:{_EVALUATION_HEADING}|ESTRATEGIAS DIDÁCTICAS|RECURSOS|"
+    r"REFERENCIAS BIBLIOGRÁFICAS|BIBLIOGRAFÍA)"
+)
+_SECTION_HEADING_RE = re.compile(
+    rf"^[ \t]*(?:(?:[IVXLCDM]+|\d{{1,2}})\.[ \t]*(?:\n[ \t]*)?"
+    rf"(?P<numbered>[A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑÜ \t]{{2,}}|{_KNOWN_HEADING})|"
+    rf"(?P<plain>{_KNOWN_HEADING}))[ \t]*:?[ \t]*$",
+    re.MULTILINE,
+)
+_CODE_SUFFIX_RE = re.compile(r"\s*\(([A-Z]{1,10}\d{1,4})\)\s*$", re.IGNORECASE)
+_PREFIX_SUFFIX_RE = re.compile(r"\s*\(([A-Z]{2,10})\)\s*$")
+_CODE_DEFINITION_RE = re.compile(
+    r"^[ \t]*(?P<label>[^\n:=]{3,80}?)[ \t]*(?:\(\*+\))?\s*:"
+    r"[ \t]*(?P<code>[A-Z]{2,10}\d{0,4})[ \t]*$",
+    re.MULTILINE,
+)
+_GENERIC_EXAMPLES_RE = re.compile(
+    r"\b(?:tales\s+como|por\s+ejemplo)\s*:?\s*([^.!?]+)", re.IGNORECASE
+)
+_GRADE_SUMMARY_LABELS = {"promedio final", "promedio parcial", "promedio ponderado", "nota final"}
+_STATISTICS_TOPIC_RE = re.compile(
+    r"^pruebas? de (?:bondad de ajuste|hipotesis|normalidad|independencia)\b"
+)
+_ASSESSMENT_SIGNAL_RE = re.compile(
+    r"\b(?:calificad\w*|evaluad\w*|se calificara|entrega\w*|puntaje\w*|examen\w*)\b|\d\s*%"
 )
 _SPANISH_MONTHS = {
     name: number
@@ -40,12 +73,21 @@ _SPANISH_MONTHS = {
 
 _SYSTEM_PROMPT = (
     "Eres un asistente académico experto en extracción de sílabos universitarios. "
-    "Extrae las evaluaciones explícitas de esta página, aunque tengan nombres o códigos "
-    "poco comunes o el curso no incluya exámenes. Omite ejemplos genéricos, encabezados "
-    "y reglas de calificación que no identifican una evaluación concreta. "
+    "Usa el apartado de Evaluación y sus continuaciones como fuente principal. Extrae "
+    "cada instrumento identificado allí, aunque su nombre sea poco común o el curso "
+    "no incluya exámenes. Una lista introducida por 'tales como' o 'por ejemplo' no "
+    "define evaluaciones concretas. Omite fórmulas, promedios y prefijos sin número. "
+    "En el cronograma extrae también evaluaciones concretas, por ejemplo Prueba Calificada 1, "
+    "o un examen programado explícitamente. Si el texto menciona el parcial y el final "
+    "juntos, son dos exámenes. No extraigas temas de clase, métodos ni "
+    "ejercicios de aprendizaje sin evidencia de evaluación. Una prueba estadística, como "
+    "la de bondad de ajuste chi-cuadrado, es un tema salvo que se indique que se califica. "
     "Cada arreglo de una tabla representa una fila y cada valor una celda: respeta el "
-    "orden y no combines datos de filas distintas. Conserva el nombre original en español "
-    "e incluye el código si identifica la evaluación, para distinguir filas con el mismo nombre. "
+    "orden y no combines datos de filas distintas. Conserva el nombre original en español. "
+    "Si el texto asigna un código explícito a la evaluación, añádelo entre paréntesis al "
+    "título, por ejemplo Examen Parcial (PAR1), e inclúyelo en la cita si está en esa fila. "
+    "Devuelve el nombre de la evaluación, nunca solo el código ni el nombre seguido "
+    "de otras instrucciones de la fila. "
     "Usa exactamente estas categorías en activity_type: exam, assignment, project, lab, "
     "reading, presentation, other. Clasifica según la descripción, no solo el código. "
     "Un parcial, final o sustitutorio es exam; una práctica calificada es assignment; "
@@ -108,6 +150,20 @@ class PageExtractionOutput(BaseModel):
     activities: list[ExtractedActivitySchema] = Field(default_factory=list)
 
 
+def _require_schema_fields(node: Any) -> None:
+    """Keep nullable fields while making every field explicit in Groq strict mode."""
+    if isinstance(node, dict):
+        node.pop("default", None)
+        if node.get("type") == "object":
+            node["additionalProperties"] = False
+            node["required"] = list(node.get("properties", {}))
+        for value in node.values():
+            _require_schema_fields(value)
+    elif isinstance(node, list):
+        for value in node:
+            _require_schema_fields(value)
+
+
 class ExtractionGraphState(TypedDict):
     """State passed across LangGraph nodes during syllabus extraction."""
 
@@ -124,6 +180,36 @@ class ExtractionGraphState(TypedDict):
 
 def _normalize_text(value: str) -> str:
     return _WHITESPACE_RE.sub(" ", value).strip().lower()
+
+
+def _normalize_label(value: str) -> str:
+    return "".join(
+        char for char in unicodedata.normalize("NFD", _normalize_text(value))
+        if not unicodedata.combining(char)
+    ).rstrip(" .:")
+
+
+def _evaluation_spans(
+    text: str, table_rows: list[str], continuing: bool
+) -> tuple[str, bool]:
+    """Keep the section active across pages until the next heading."""
+    spans = []
+    start = 0
+    for heading in _SECTION_HEADING_RE.finditer(text):
+        label = heading.group("numbered") or heading.group("plain")
+        normalized = _normalize_label(label)
+        if heading.group("plain") and any(
+            normalized == re.sub(r"^\d+\s+", "", _normalize_label(row))
+            for row in table_rows
+        ):
+            continue
+        if continuing:
+            spans.append(text[start:heading.start()])
+        continuing = re.fullmatch(_EVALUATION_HEADING, normalized, re.IGNORECASE) is not None
+        start = heading.end()
+    if continuing:
+        spans.append(text[start:])
+    return "\n".join(spans), continuing
 
 
 def _parse_iso_date(raw_date: str | None) -> date | None:
@@ -154,6 +240,191 @@ def _is_quote_present_in_page(quote: str, page_text: str) -> bool:
     norm_quote = _normalize_text(quote)
     norm_page = _normalize_text(page_text)
     return bool(norm_quote) and norm_quote in norm_page
+
+
+def _verified_code(activity: dict[str, Any]) -> str | None:
+    if merged_code := activity.get("merged_code"):
+        return merged_code
+    match = _CODE_SUFFIX_RE.search(activity["title"])
+    if match and re.search(rf"\b{re.escape(match[1])}\b", activity["evidence_quote"], re.I):
+        return match[1].upper()
+    return None
+
+
+def _assessment_key(activity: dict[str, Any]) -> tuple[str, str] | None:
+    if not activity["evidence_valid"]:
+        return None
+    title = _CODE_SUFFIX_RE.sub("", activity["title"])
+    title = _normalize_label(re.split(r"[.;:\n]", title, maxsplit=1)[0])
+    if activity["activity_type"] == "exam":
+        exam = title.removeprefix("examen ")
+        if exam in {"parcial", "final", "sustitutorio"}:
+            return "exam", exam
+    if code := _verified_code(activity):
+        return "code", code
+    return None
+
+
+def _same_assessment(first: dict[str, Any], next_: dict[str, Any]) -> bool:
+    fields = ("due_date", "due_time", "weight_percentage")
+    first_code = _verified_code(first)
+    second_code = _verified_code(next_)
+    return (
+        first["activity_type"] == next_["activity_type"]
+        and (not first_code or not second_code or first_code == second_code)
+        and all(
+            first.get(field) is None or next_.get(field) is None or first[field] == next_[field]
+            for field in fields
+        )
+    )
+
+
+def _topic_without_assessment(activity: dict[str, Any], page: dict[str, Any]) -> bool:
+    if not activity["evidence_valid"] or not _STATISTICS_TOPIC_RE.match(
+        _normalize_label(activity["title"])
+    ):
+        return False
+    quote = activity["evidence_quote"]
+    if _is_quote_present_in_page(quote, page.get("evaluation_text", "")):
+        return False
+    related_rows = [
+        row for row in page.get("table_rows", []) if _is_quote_present_in_page(quote, row)
+    ]
+    return not _ASSESSMENT_SIGNAL_RE.search(
+        _normalize_label(" ".join([activity["title"], quote, *related_rows]))
+    )
+
+
+def _is_generic_example(activity: dict[str, Any], page: dict[str, Any]) -> bool:
+    quote = activity["evidence_quote"]
+    content = _normalize_label(f"{activity['title']} {quote}")
+    if _ASSESSMENT_SIGNAL_RE.search(content) or re.search(r"\d", content):
+        return False
+    return any(
+        _is_quote_present_in_page(quote, examples[1])
+        or (_is_quote_present_in_page(examples[0], quote)
+            and _is_quote_present_in_page(activity["title"], examples[1]))
+        for examples in _GENERIC_EXAMPLES_RE.finditer(page.get("text", ""))
+    )
+
+
+def _expand_assessment_code(
+    activity: dict[str, Any],
+    definitions: dict[str, tuple[str, int, str]],
+    series_prefixes: set[str],
+) -> dict[str, Any] | None:
+    title = activity["title"].strip()
+    label = _normalize_label(_PREFIX_SUFFIX_RE.sub("", title))
+    if label in _GRADE_SUMMARY_LABELS:
+        return None
+    if prefix := _PREFIX_SUFFIX_RE.search(title):
+        definition = definitions.get(prefix[1])
+        if definition and prefix[1] in series_prefixes and label == _normalize_label(definition[0]):
+            return None
+    code = re.fullmatch(r"([A-Z]{2,10})(\d{0,4})", title)
+    if not code:
+        return activity
+    if definition := definitions.get(title):
+        label, page_number, quote = definition
+        if not code[2] or _normalize_label(label).startswith(("promedio", "formula")):
+            return None
+        updated = {**activity, "title": f"{label} ({title})"}
+        if not activity.get("due_date"):
+            updated.update(source_page=page_number, evidence_quote=quote, evidence_valid=True)
+        return updated
+    # A formula reference and a legend for the prefix do not identify a scheduled activity.
+    if "=" in activity["evidence_quote"] or code[1] in definitions:
+        return None
+    return activity
+
+
+def _combine_mentions(
+    first: dict[str, Any], next_: dict[str, Any], pages: dict[int, dict[str, Any]]
+) -> dict[str, Any]:
+    def evidence_rank(activity: dict[str, Any]) -> tuple[bool, bool, bool]:
+        quote = activity["evidence_quote"]
+        return (
+            activity.get("due_date") is not None,
+            bool(re.search(r"\bsemanas?\s+\d", _normalize_label(quote))),
+            _is_quote_present_in_page(
+                quote, pages.get(activity["source_page"], {}).get("evaluation_text", "")
+            ),
+        )
+
+    primary, secondary = (
+        (next_, first) if evidence_rank(next_) > evidence_rank(first) else (first, next_)
+    )
+    combined = dict(primary)
+    # Keep the strongest citation's page and date together.
+    for field in ("weight_percentage", "description"):
+        if combined.get(field) is None:
+            combined[field] = secondary.get(field)
+    if not _verified_code(primary) and _verified_code(secondary):
+        combined["title"] = secondary["title"]
+        combined["merged_code"] = _verified_code(secondary)
+    return combined
+
+
+def _reconcile_mentions(
+    state: ExtractionGraphState,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    pages = {page["page_number"]: page for page in state.get("pages", [])}
+    definitions: dict[str, tuple[str, int, str]] = {}
+    for page_number, page in pages.items():
+        for match in _CODE_DEFINITION_RE.finditer(page.get("evaluation_text", "")):
+            definitions.setdefault(
+                match["code"], (match["label"].strip(), page_number, match[0].strip())
+            )
+    evaluation_text = "\n".join(page.get("evaluation_text", "") for page in pages.values())
+    series_prefixes = {
+        prefix for prefix in definitions
+        if prefix.isalpha() and re.search(rf"\b{re.escape(prefix)}\d+\b", evaluation_text)
+    }
+
+    mentions = {}
+    for index, activity in enumerate(state.get("validated_activities", [])):
+        page = pages.get(activity["source_page"], {})
+        if _topic_without_assessment(activity, page) or _is_generic_example(activity, page):
+            continue
+        if resolved := _expand_assessment_code(activity, definitions, series_prefixes):
+            mentions[index] = resolved
+    exam_codes: dict[tuple[str, str], set[str]] = {}
+    for activity in mentions.values():
+        key = _assessment_key(activity)
+        code = _verified_code(activity)
+        if key and key[0] == "exam" and code:
+            exam_codes.setdefault(key, set()).add(code)
+
+    activities: list[dict[str, Any]] = []
+    destination: dict[int, int] = {}
+    groups: dict[tuple[str, str], list[int]] = {}
+    for index, activity in mentions.items():
+        key = _assessment_key(activity)
+        if key and len(exam_codes.get(key, set())) > 1:
+            code = _verified_code(activity)
+            key = ("code", code) if code else None
+        matches = [
+            candidate for candidate in groups.get(key, [])
+            if _same_assessment(activities[candidate], activity)
+        ] if key else []
+        if len(matches) == 1:
+            target = matches[0]
+            activities[target] = _combine_mentions(activities[target], activity, pages)
+        else:
+            target = len(activities)
+            activities.append(activity)
+            if key:
+                groups.setdefault(key, []).append(target)
+        destination[index] = target
+
+    conflicts = []
+    for conflict in state.get("conflicts", []):
+        index = conflict.get("activity_index")
+        if index is None:
+            conflicts.append(conflict)
+        elif index in destination:
+            conflicts.append({**conflict, "activity_index": destination[index]})
+    return activities, conflicts
 
 
 def _format_page_input(page: pymupdf.Page, original_text: str) -> tuple[str, list[str]]:
@@ -260,9 +531,24 @@ class SyllabusExtractionPipeline:
             timeout=_GROQ_PAGE_TIMEOUT_SECONDS,
             max_retries=0 if provider == "groq" else 1,
         )
-        self._structured_llm = llm.with_structured_output(
-            PageExtractionOutput, method="json_schema"
-        )
+        if provider == "groq" and model_name in _GROQ_STRICT_MODELS:
+            schema = PageExtractionOutput.model_json_schema()
+            _require_schema_fields(schema)
+            self._structured_llm = llm.bind(
+                reasoning_effort="low",
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": "PageExtractionOutput",
+                        "strict": True,
+                        "schema": schema,
+                    },
+                },
+            ) | PydanticOutputParser(pydantic_object=PageExtractionOutput)
+        else:
+            self._structured_llm = llm.with_structured_output(
+                PageExtractionOutput, method="json_schema"
+            )
         self._fallback_llm = None
         if provider == "groq" and fallback is not None:
             self._fallback_llm = build_chat_model(
@@ -301,6 +587,7 @@ class SyllabusExtractionPipeline:
     def _extract_pdf_pages(self, state: ExtractionGraphState) -> dict[str, Any]:
         pages: list[dict[str, Any]] = []
         conflicts = list(state.get("conflicts", []))
+        in_evaluation = False
 
         try:
             with pymupdf.open(stream=state["pdf_bytes"], filetype="pdf") as doc:
@@ -311,11 +598,17 @@ class SyllabusExtractionPipeline:
                         raise TimeoutError("La extracción superó el tiempo límite acotado.")
                     text = page.get_text("text") or ""
                     model_input, table_rows = _format_page_input(page, text)
+                    was_in_evaluation = in_evaluation
+                    evaluation_text, in_evaluation = _evaluation_spans(
+                        text, table_rows, in_evaluation
+                    )
                     pages.append({
                         "page_number": idx,
                         "text": text,
                         "model_input": model_input,
                         "table_rows": table_rows,
+                        "evaluation_text": evaluation_text,
+                        "continues_evaluation": was_in_evaluation,
                     })
         except TimeoutError:
             raise
@@ -367,10 +660,19 @@ class SyllabusExtractionPipeline:
         conflicts = list(state.get("conflicts", []))
 
         if len(page_text.strip()) >= 20 or page["table_rows"]:
+            if page["continues_evaluation"]:
+                context = (
+                    "Esta página comienza como continuación del apartado de Evaluación. "
+                    "La continuación termina en el siguiente encabezado de sección.\n\n"
+                )
+            elif page["evaluation_text"].strip():
+                context = "Esta página contiene el inicio del apartado de Evaluación.\n\n"
+            else:
+                context = ""
             user_prompt = (
                 f"Curso: {state['course_code']} - {state['course_name']}\n"
                 f"Página {page_number} de {len(pages)}:\n\n"
-                f"{model_input}"
+                f"{context}{model_input}"
             )
             try:
                 messages = [
@@ -525,8 +827,7 @@ class SyllabusExtractionPipeline:
 
     @staticmethod
     def _detect_conflicts(state: ExtractionGraphState) -> dict[str, Any]:
-        activities = state.get("validated_activities", [])
-        conflicts = list(state.get("conflicts", []))
+        activities, conflicts = _reconcile_mentions(state)
 
         seen_keys: dict[tuple[str, str], int] = {}
         first_dated_activity: dict[str, dict[str, Any]] = {}
@@ -605,7 +906,7 @@ class SyllabusExtractionPipeline:
                 }
             )
 
-        return {"conflicts": conflicts}
+        return {"validated_activities": activities, "conflicts": conflicts}
 
     def _invoke_page(
         self,
