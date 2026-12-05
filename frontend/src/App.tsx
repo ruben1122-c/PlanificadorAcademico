@@ -15,7 +15,7 @@ import { LoginForm } from "./components/LoginForm";
 import { NewCourseSection } from "./components/NewCourseSection";
 import { PlanningSection } from "./components/PlanningSection";
 import { SyllabusSection } from "./components/SyllabusSection";
-import type { Course, LoginResponse, User } from "./types/api";
+import type { AvailabilityWindow, Course, LoginResponse, User } from "./types/api";
 import {
   coursesLocation, isCourseTab, loginLocation, readWorkspaceLocation,
   workspacePath, writeWorkspacePath,
@@ -39,6 +39,11 @@ export function App() {
 
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [availability, setAvailability] = useState<{ token: string; windows: AvailabilityWindow[] } | null>(null);
+  const savedAvailability = availability?.token === token ? (availability?.windows ?? null) : null;
+  const handleAvailabilityChange = useCallback((windows: AvailabilityWindow[]) => {
+    if (token) setAvailability({ token, windows });
+  }, [token]);
   const [authLoading, setAuthLoading] = useState(true);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -486,7 +491,13 @@ export function App() {
               aria-label="Disponibilidad"
               hidden={activeTab !== "availability"}
             >
-              <AvailabilitySection token={token} />
+              <AvailabilitySection
+                key={token}
+                token={token}
+                windows={savedAvailability}
+                onAvailabilityChange={handleAvailabilityChange}
+                onGoToSchedule={activeCourse ? () => setActiveTab("schedule") : undefined}
+              />
             </section>
 
             <section
@@ -497,8 +508,10 @@ export function App() {
                 token={token}
                 course={activeCourse}
                 visible={activeTab === "schedule" && !!activeCourse}
+                availability={savedAvailability}
                 onGoToCourses={() => setActiveTab("courses")}
                 onGoToAvailability={() => setActiveTab("availability")}
+                onGoToSyllabus={() => setActiveTab("syllabus")}
               />
             </section>
           </main>

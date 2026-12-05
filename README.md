@@ -45,6 +45,8 @@ La migración `0014_agent_job_quota.sql` habilita la cuota compartida de 10 aná
 
 Aplica `20261205020818_one_active_syllabus_per_course.sql` antes de iniciar la API y el worker con el flujo de sílabo activo. Si un curso ya tenía un PDF, queda activo automáticamente. Si tenía varios, el usuario elige el correcto en **Sílabo y revisión**.
 
+Aplica `20261205032732_study_block_progress.sql` antes de desplegar el cronograma con seguimiento. La columna nueva registra cuándo se completó un bloque. Al recalcular, el worker descuenta el tiempo completado de cada actividad.
+
 Desde la carpeta `backend/`:
 
 ```powershell

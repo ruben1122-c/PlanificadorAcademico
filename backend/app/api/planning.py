@@ -6,6 +6,7 @@ from app.api.dependencies import get_current_user, get_planning_service
 from app.api.schemas import (
     ExecutionResponse,
     PlanningRunRequest,
+    StudyBlockCompletionRequest,
     StudyPlanResponse,
 )
 from app.application.planning_service import PlanningService
@@ -78,4 +79,16 @@ def get_study_plan(
         owner_id=current_user.id,
         course_id=course_id,
     )
+    return StudyPlanResponse.model_validate(plan)
+
+
+@router.put("/plans/{plan_id}/blocks/{block_id}/completion", response_model=StudyPlanResponse)
+def set_block_completion(
+    plan_id: UUID,
+    block_id: UUID,
+    payload: StudyBlockCompletionRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    planning_service: PlanningService = Depends(get_planning_service),
+) -> StudyPlanResponse:
+    plan = planning_service.set_block_completion(current_user.id, plan_id, block_id, payload.completed)
     return StudyPlanResponse.model_validate(plan)

@@ -5,7 +5,7 @@ from uuid import UUID
 
 import psycopg
 
-from app.domain.exceptions import ExternalServiceError, ValidationError
+from app.domain.exceptions import ExternalServiceError, PlanNotFoundError, ValidationError
 from app.domain.models import (
     AvailabilityWindow,
     ExtractedActivity,
@@ -28,6 +28,13 @@ from app.infrastructure.agent_job_quota import consume_agent_job
 _AVAILABILITY_COLUMNS = (
     "id, owner_id, start_at, end_at, created_at, updated_at"
 )
+_AVAILABILITY_FOR_OWNER = f"""
+    SELECT {_AVAILABILITY_COLUMNS}
+    FROM public.availability_windows
+    WHERE owner_id = %s
+    ORDER BY start_at, id
+"""
+_LOCK_AVAILABILITY = "SELECT pg_advisory_xact_lock(hashtextextended(%s, 371002))"
 
 _PLANNING_EXECUTION_COLUMNS = (
     "id, owner_id, course_id, status, model_name, horizon_start, horizon_end, plan_id, "
@@ -42,6 +49,19 @@ _ACTIVITY_COLUMNS = (
     "source_page, evidence_quote, evidence_valid, confidence, review_status, "
     "review_notes, reviewed_at, created_at, updated_at"
 )
+
+_COMPLETED_BLOCKS = """
+    SELECT b.id, b.owner_id, b.plan_id, b.activity_id, a.title AS activity_title,
+           b.start_at, b.end_at, b.duration_minutes, b.created_at, b.completed_at
+    FROM public.study_plans p
+    JOIN public.planning_executions e ON e.id = p.execution_id AND e.owner_id = p.owner_id
+    JOIN public.study_blocks b ON b.plan_id = p.id AND b.owner_id = p.owner_id
+    JOIN public.activities a ON a.id = b.activity_id AND a.owner_id = p.owner_id
+                            AND a.course_id = p.course_id
+    WHERE p.owner_id = %s AND p.course_id = %s AND e.status = 'completed'
+      AND b.completed_at IS NOT NULL
+    ORDER BY b.start_at, b.id
+"""
 
 
 class PostgresPlanningRepository:
@@ -100,6 +120,7 @@ class PostgresPlanningRepository:
             end_at=row["end_at"],
             duration_minutes=row["duration_minutes"],
             created_at=row["created_at"],
+            completed_at=row["completed_at"],
         )
 
     @staticmethod
@@ -123,6 +144,7 @@ class PostgresPlanningRepository:
         try:
             with get_db_connection(self._database_url) as conn:
                 with conn.cursor() as cur:
+                    cur.execute(_LOCK_AVAILABILITY, (str(owner_id),))
                     cur.execute(
                         "DELETE FROM public.availability_windows WHERE owner_id = %s",
                         (owner_id,),
@@ -149,26 +171,112 @@ class PostgresPlanningRepository:
             ) from exc
         return saved
 
+    def update_availability_for_owner(
+        self, owner_id: UUID, remove_id: UUID | None, windows: list[StudyWindow]
+    ) -> list[AvailabilityWindow]:
+        try:
+            with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
+                cur.execute(_LOCK_AVAILABILITY, (str(owner_id),))
+                if remove_id is not None:
+                    cur.execute(
+                        "DELETE FROM public.availability_windows WHERE owner_id = %s AND id = %s",
+                        (owner_id, remove_id),
+                    )
+                    if cur.rowcount != 1:
+                        raise ValidationError("Ese horario cambió en otra sesión. Actualiza tu disponibilidad.")
+                cur.execute(_AVAILABILITY_FOR_OWNER, (owner_id,))
+                existing = [StudyWindow(start=row["start_at"], end=row["end_at"]) for row in cur.fetchall()]
+                for window in windows:
+                    if any(window.start < other.end and other.start < window.end for other in existing):
+                        raise ValidationError("Un horario se cruza con otro guardado. Revisa las fechas y horas.")
+                    existing.append(window)
+                if windows:
+                    cur.execute(
+                        """
+                        INSERT INTO public.availability_windows (owner_id, start_at, end_at)
+                        SELECT %s, start_at, end_at
+                        FROM unnest(%s::timestamptz[], %s::timestamptz[]) AS slots(start_at, end_at)
+                        """,
+                        (owner_id, [window.start for window in windows], [window.end for window in windows]),
+                    )
+                cur.execute(_AVAILABILITY_FOR_OWNER, (owner_id,))
+                return [self._row_to_availability(row) for row in cur.fetchall()]
+        except psycopg.Error as exc:
+            raise ExternalServiceError("No se pudieron guardar tus horarios.") from exc
+
     def list_availability_for_owner(
         self, owner_id: UUID
     ) -> list[AvailabilityWindow]:
         """List all study availability windows for owner_id ordered by start_at."""
-        query = f"""
-            SELECT {_AVAILABILITY_COLUMNS}
-            FROM public.availability_windows
-            WHERE owner_id = %s
-            ORDER BY start_at ASC
-        """
         try:
             with get_db_connection(self._database_url) as conn:
                 with conn.cursor() as cur:
-                    cur.execute(query, (owner_id,))
+                    cur.execute(_AVAILABILITY_FOR_OWNER, (owner_id,))
                     rows = cur.fetchall()
         except psycopg.Error as exc:
             raise ExternalServiceError(
                 "Error al consultar la disponibilidad en la base de datos."
             ) from exc
         return [self._row_to_availability(row) for row in rows]
+
+    def list_completed_blocks(self, owner_id: UUID, course_id: UUID) -> list[PlanBlock]:
+        try:
+            with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
+                cur.execute(_COMPLETED_BLOCKS, (owner_id, course_id))
+                return [self._row_to_block(row) for row in cur.fetchall()]
+        except psycopg.Error as exc:
+            raise ExternalServiceError("No se pudo consultar tu progreso.") from exc
+
+    def set_block_completion(
+        self, owner_id: UUID, plan_id: UUID, block_id: UUID, completed: bool
+    ) -> None:
+        try:
+            with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
+                cur.execute(
+                    "SELECT course_id FROM public.study_plans WHERE id = %s AND owner_id = %s",
+                    (plan_id, owner_id),
+                )
+                plan = cur.fetchone()
+                if not plan or plan["course_id"] is None:
+                    raise PlanNotFoundError("Cronograma no encontrado.")
+                course_id = plan["course_id"]
+                require_course(cur, owner_id, course_id, lock=True)
+                cur.execute(
+                    """
+                    SELECT EXISTS (
+                        SELECT 1 FROM public.planning_executions
+                        WHERE owner_id = %s AND course_id = %s AND status IN ('pending', 'running')
+                    ) AS busy
+                    """,
+                    (owner_id, course_id),
+                )
+                if cur.fetchone()["busy"]:
+                    raise ValidationError("Espera a que termine la generación para actualizar tu progreso.")
+                cur.execute(
+                    """
+                    SELECT p.id FROM public.study_plans p
+                    JOIN public.planning_executions e ON e.id = p.execution_id AND e.owner_id = p.owner_id
+                    WHERE p.owner_id = %s AND p.course_id = %s AND e.status = 'completed'
+                    ORDER BY p.created_at DESC, p.id DESC LIMIT 1
+                    """,
+                    (owner_id, course_id),
+                )
+                latest = cur.fetchone()
+                if not latest or latest["id"] != plan_id:
+                    raise ValidationError("Abre el último cronograma para actualizar tu progreso.")
+                cur.execute(
+                    """
+                    UPDATE public.study_blocks
+                    SET completed_at = CASE WHEN %s THEN COALESCE(completed_at, now()) ELSE NULL END
+                    WHERE id = %s AND owner_id = %s AND plan_id = %s
+                    RETURNING id
+                    """,
+                    (completed, block_id, owner_id, plan_id),
+                )
+                if cur.fetchone() is None:
+                    raise PlanNotFoundError("Bloque de estudio no encontrado.")
+        except psycopg.Error as exc:
+            raise ExternalServiceError("No se pudo actualizar tu progreso.") from exc
 
     def list_plannable_activities_for_owner(
         self, owner_id: UUID, course_id: UUID, horizon_start: datetime
@@ -618,6 +726,7 @@ class PostgresPlanningRepository:
         try:
             with get_db_connection(self._database_url) as conn:
                 with conn.cursor() as cur:
+                    cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                     if plan_id is None:
                         cur.execute(
                             """
@@ -664,7 +773,7 @@ class PostgresPlanningRepository:
                             """
                             SELECT b.id, b.owner_id, b.plan_id, b.activity_id,
                                    a.title AS activity_title,
-                                   b.start_at, b.end_at, b.duration_minutes, b.created_at
+                                   b.start_at, b.end_at, b.duration_minutes, b.created_at, b.completed_at
                             FROM public.study_blocks b
                             JOIN public.activities a
                               ON a.id = b.activity_id
@@ -680,7 +789,7 @@ class PostgresPlanningRepository:
                             """
                             SELECT b.id, b.owner_id, b.plan_id, b.activity_id,
                                    a.title AS activity_title,
-                                   b.start_at, b.end_at, b.duration_minutes, b.created_at
+                                   b.start_at, b.end_at, b.duration_minutes, b.created_at, b.completed_at
                             FROM public.study_blocks b
                             LEFT JOIN public.activities a ON a.id = b.activity_id
                             WHERE b.plan_id = %s AND b.owner_id = %s
@@ -720,10 +829,29 @@ class PostgresPlanningRepository:
                             (selected_plan_id, owner_id),
                         )
                     pending_rows = cur.fetchall()
+                    completed_rows = []
+                    if plan_course_id is not None:
+                        cur.execute(_COMPLETED_BLOCKS, (owner_id, plan_course_id))
+                        completed_rows = cur.fetchall()
         except psycopg.Error as exc:
             raise ExternalServiceError(
                 "Error al consultar el plan de estudio."
             ) from exc
+
+        completed_minutes: dict[UUID, int] = {}
+        activity_ids = {UUID(item["id"]) for item in plan_row["activities_snapshot"] if "id" in item}
+        previous_completed_blocks: list[PlanBlock] = []
+        for row in completed_rows:
+            activity_id = row["activity_id"]
+            if activity_id not in activity_ids:
+                continue
+            completed_minutes[activity_id] = completed_minutes.get(activity_id, 0) + row["duration_minutes"]
+            if (
+                row["plan_id"] != selected_plan_id
+                and row["start_at"] < plan_row["horizon_end"]
+                and row["end_at"] > plan_row["horizon_start"]
+            ):
+                previous_completed_blocks.append(self._row_to_block(row))
 
         return StudyPlan(
             id=plan_row["id"],
@@ -737,12 +865,14 @@ class PostgresPlanningRepository:
             blocks=[self._row_to_block(row) for row in block_rows],
             pending_activities=[self._row_to_pending(row) for row in pending_rows],
             created_at=plan_row["created_at"],
+            previous_completed_blocks=previous_completed_blocks,
             activities=[
                 PlannedActivity(
                     id=UUID(item["id"]),
                     title=item["title"],
                     due_at=datetime.fromisoformat(item["due_at"]),
                     estimated_minutes=item["estimated_minutes"],
+                    completed_minutes=completed_minutes.get(UUID(item["id"]), 0),
                 )
                 for item in plan_row["activities_snapshot"]
                 if {"id", "title", "due_at", "estimated_minutes"} <= item.keys()

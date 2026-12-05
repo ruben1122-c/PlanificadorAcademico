@@ -8,6 +8,7 @@ from app.domain.models import (
     AvailabilityWindow,
     Course,
     ExtractedActivity,
+    PlanBlock,
     ExtractionConflict,
     ExtractionExecution,
     PlanningExecution,
@@ -249,6 +250,19 @@ class PlanningRepository(Protocol):
         self, owner_id: UUID
     ) -> list[AvailabilityWindow]:
         """List all study availability windows for owner_id."""
+
+    def update_availability_for_owner(
+        self, owner_id: UUID, remove_id: UUID | None, windows: list[StudyWindow]
+    ) -> list[AvailabilityWindow]:
+        """Insert a batch of windows and optionally remove one existing window."""
+
+    def list_completed_blocks(self, owner_id: UUID, course_id: UUID) -> list[PlanBlock]:
+        """Read completed blocks across this course's plans."""
+
+    def set_block_completion(
+        self, owner_id: UUID, plan_id: UUID, block_id: UUID, completed: bool
+    ) -> None:
+        """Set the completion state of a block in the latest course plan."""
 
     def list_plannable_activities_for_owner(
         self, owner_id: UUID, course_id: UUID, horizon_start: datetime

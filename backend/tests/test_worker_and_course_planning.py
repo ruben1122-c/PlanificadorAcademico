@@ -1,6 +1,7 @@
 import os
 import unittest
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -13,11 +14,62 @@ from app.domain.exceptions import (
     PlanNotFoundError,
 )
 from app.domain.models import Course, ExtractionExecution, PlanningExecution, StudyPlan
+from app.domain.planning_rules import PlanningActivity, StudyWindow
 from app.infrastructure.config import get_worker_config
 from app.worker import DurableWorker
 
 
 class CoursePlanningAndWorkerTest(unittest.TestCase):
+    def test_replanning_reserves_completed_blocks_and_schedules_only_remaining_minutes(self):
+        owner_id, course_id, execution_id = uuid4(), uuid4(), uuid4()
+        partial_id, done_id, archived_id = uuid4(), uuid4(), uuid4()
+        start = datetime(2026, 12, 4, 16, tzinfo=timezone.utc)
+        end = start + timedelta(hours=5)
+        planned = SimpleNamespace(id=uuid4())
+        planning_repo = MagicMock()
+        planning_repo.list_availability_for_owner.return_value = [
+            SimpleNamespace(start_at=start - timedelta(hours=1), end_at=end)
+        ]
+        planning_repo.list_plannable_activities_for_owner.return_value = [
+            SimpleNamespace(id=activity_id, course_id=course_id, due_at=end, title=title,
+                            review_status="approved", estimated_minutes=estimate)
+            for activity_id, title, estimate in [(partial_id, "Parcial", 90), (done_id, "Proyecto", 30)]
+        ]
+
+        def completed_block(activity_id, from_minute, to_minute):
+            return SimpleNamespace(
+                activity_id=activity_id,
+                start_at=start + timedelta(minutes=from_minute),
+                end_at=start + timedelta(minutes=to_minute),
+                duration_minutes=to_minute - from_minute,
+            )
+
+        planning_repo.list_completed_blocks.return_value = [
+            completed_block(partial_id, 30, 90),
+            completed_block(done_id, 90, 120),
+            completed_block(archived_id, 120, 150),
+        ]
+        planning_repo.create_study_plan.return_value = planned
+        course_repo = MagicMock()
+        course_repo.get_by_id_for_owner.return_value = SimpleNamespace(id=course_id)
+        pipeline = MagicMock()
+        pipeline.run.return_value = {"accepted_blocks": [], "pending": {partial_id: "INSUFFICIENT_AVAILABILITY"}}
+        service = PlanningService(planning_repo, course_repo, pipeline, "test-model")
+
+        service.run_planning_job(execution_id, owner_id, course_id, start, end)
+
+        kwargs = pipeline.run.call_args.kwargs
+        self.assertEqual(kwargs["activities"], [PlanningActivity(partial_id, end, 30)])
+        self.assertEqual(kwargs["availability"], [
+            StudyWindow(start, start + timedelta(minutes=30)),
+            StudyWindow(start + timedelta(minutes=120), end),
+        ])
+        snapshots = planning_repo.create_study_plan.call_args.kwargs["activities_snapshot"]
+        self.assertEqual([item["id"] for item in snapshots], [str(partial_id), str(done_id)])
+        self.assertEqual([item["estimated_minutes"] for item in snapshots], [90, 30])
+        planning_repo.mark_planning_execution_completed.assert_called_once()
+        planning_repo.mark_planning_execution_failed.assert_not_called()
+
     def test_start_planning_run_rejects_foreign_course_with_404_error(self):
         planning_repo = MagicMock()
         course_repo = MagicMock()

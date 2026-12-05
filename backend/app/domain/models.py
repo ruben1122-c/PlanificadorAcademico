@@ -197,6 +197,7 @@ class PlanBlock:
     end_at: datetime
     duration_minutes: int
     created_at: datetime
+    completed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -218,6 +219,7 @@ class PlannedActivity:
     title: str
     due_at: datetime
     estimated_minutes: int
+    completed_minutes: int = 0
 
 
 @dataclass(frozen=True)
@@ -236,3 +238,4 @@ class StudyPlan:
     created_at: datetime
     course_id: UUID | None = None
     activities: list[PlannedActivity] = field(default_factory=list)
+    previous_completed_blocks: list[PlanBlock] = field(default_factory=list)

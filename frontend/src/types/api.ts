@@ -194,6 +194,7 @@ export interface StudyBlock {
   start_at: string;
   end_at: string;
   duration_minutes: number;
+  completed_at?: string | null;
 }
 
 export interface PlanPendingActivity {
@@ -214,6 +215,7 @@ export interface StudyPlan {
   planner_summary: string | null;
   blocks: StudyBlock[];
   pending_activities: PlanPendingActivity[];
-  activities?: { id: string; title: string; due_at: string; estimated_minutes: number }[];
+  activities?: { id: string; title: string; due_at: string; estimated_minutes: number; completed_minutes?: number }[];
+  previous_completed_blocks?: StudyBlock[];
   created_at: string;
 }

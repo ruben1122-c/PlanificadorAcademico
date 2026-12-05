@@ -1,25 +1,31 @@
 import { useExecutionPolling } from "../hooks/useExecutionPolling";
 import { ExecutionStage } from "./ExecutionStage";
 import { StudyCalendar } from "./StudyCalendar";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   getLatestStudyPlan,
   getStudyPlan,
+  setStudyBlockCompletion,
   startPlanningRun,
 } from "../api/client";
 import type {
+  AvailabilityWindow,
   Course,
   ExecutionStatus,
   ExtractionExecution,
   StudyPlan,
 } from "../types/api";
+import { localDateValue, shiftLocalDay } from "../utils/studyDates";
+import "./StudyWorkflow.css";
 
 interface PlanningSectionProps {
   token: string;
   course: Course | null;
   visible: boolean;
+  availability: AvailabilityWindow[] | null;
   onGoToCourses: () => void;
   onGoToAvailability: () => void;
+  onGoToSyllabus: () => void;
 }
 
 const EXECUTION_STATUS_LABELS: Record<ExecutionStatus, string> = {
@@ -29,36 +35,26 @@ const EXECUTION_STATUS_LABELS: Record<ExecutionStatus, string> = {
   failed: "Con error",
 };
 
-function toIsoWithLocalOffset(localValue: string): string | null {
-  const trimmed = localValue.trim();
-  if (!trimmed) return null;
-  const date = new Date(trimmed);
-  if (Number.isNaN(date.getTime())) return null;
-  const offsetMinutes = -date.getTimezoneOffset();
-  const sign = offsetMinutes >= 0 ? "+" : "-";
-  const abs = Math.abs(offsetMinutes);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${trimmed}:00${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`;
+function periodFromToday(days: number) {
+  const today = new Date();
+  return { start: localDateValue(today), end: localDateValue(shiftLocalDay(today, days - 1)) };
 }
 
 export function PlanningSection({
   token,
   course,
   visible,
+  availability,
   onGoToCourses,
   onGoToAvailability,
+  onGoToSyllabus,
 }: PlanningSectionProps) {
-  const [horizonStartByCourse, setHorizonStartByCourse] = useState<
-    Record<string, string>
-  >({});
-  const [horizonEndByCourse, setHorizonEndByCourse] = useState<
-    Record<string, string>
-  >({});
+  const [periodByCourse, setPeriodByCourse] = useState<Record<string, { start: string; end: string }>>({});
   const [executionsByCourse, setExecutionsByCourse] = useState<
     Record<string, ExtractionExecution>
   >({});
   const [plansByCourse, setPlansByCourse] = useState<
-    Record<string, { plan: StudyPlan; generated: boolean }>
+    Record<string, StudyPlan>
   >({});
   const [loadedCourses, setLoadedCourses] = useState<Record<string, boolean>>({});
   const [startingByCourse, setStartingByCourse] = useState<
@@ -67,17 +63,31 @@ export function PlanningSection({
   const [errorByCourse, setErrorByCourse] = useState<
     Record<string, string | null>
   >({});
+  const planView = useRef<HTMLDivElement>(null);
+  const planEditor = useRef<HTMLFormElement>(null);
+  const [savingBlock, setSavingBlock] = useState<string | null>(null);
+  const [progressError, setProgressError] = useState<{ courseId: string; message: string } | null>(null);
 
   const courseId = course?.id ?? null;
-  const horizonStart = courseId ? (horizonStartByCourse[courseId] ?? "") : "";
-  const horizonEnd = courseId ? (horizonEndByCourse[courseId] ?? "") : "";
+  const studyPlan = courseId ? (plansByCourse[courseId] ?? null) : null;
+  const today = new Date();
+  const defaultPeriod = studyPlan
+    ? {
+      start: localDateValue(new Date(studyPlan.horizon_start)),
+      end: localDateValue(new Date(Date.parse(studyPlan.horizon_end) - 1)),
+    } : periodFromToday(7);
+  const period = (courseId && periodByCourse[courseId]) || defaultPeriod;
+  const startDate = new Date(`${period.start}T00:00`);
+  const endDate = shiftLocalDay(new Date(`${period.end}T00:00`), 1);
+  const rangeValid = startDate < endDate;
+  const availableCount = rangeValid && availability
+    ? availability.filter((item) => Date.parse(item.start_at) < endDate.getTime()
+      && Date.parse(item.end_at) > startDate.getTime()).length
+    : null;
   const planningExecution = courseId
     ? (executionsByCourse[courseId] ?? null)
     : null;
-  const calendarPlan = courseId ? plansByCourse[courseId] : undefined;
-  const studyPlan = calendarPlan?.plan ?? null;
   const startingPlan = courseId ? Boolean(startingByCourse[courseId]) : false;
-  const generatedPlan = calendarPlan?.generated ? studyPlan : null;
   const error = courseId ? (errorByCourse[courseId] ?? null) : null;
   const latestLoaded = courseId ? Boolean(loadedCourses[courseId]) : false;
   const canLoadLatest = visible && !latestLoaded && !studyPlan && !startingPlan
@@ -89,7 +99,7 @@ export function PlanningSection({
     void getLatestStudyPlan(token, courseId, controller.signal)
       .then((plan) => {
         if (!controller.signal.aborted && plan) {
-          setPlansByCourse((previous) => ({ ...previous, [courseId]: { plan, generated: false } }));
+          setPlansByCourse((previous) => ({ ...previous, [courseId]: plan }));
         }
       })
       .catch((err) => {
@@ -114,7 +124,7 @@ export function PlanningSection({
       if (updated.status === "completed" && updated.plan_id) {
         const plan = await getStudyPlan(token, updated.plan_id, courseId);
         if (signal.aborted) return;
-        setPlansByCourse((previous) => ({ ...previous, [courseId]: { plan, generated: true } }));
+        setPlansByCourse((previous) => ({ ...previous, [courseId]: plan }));
       }
       setErrorByCourse((previous) => ({ ...previous, [courseId]: null }));
     } finally {
@@ -140,23 +150,20 @@ export function PlanningSection({
             </button>
           </div>
         </div>
-        <StudyCalendar plan={null} loading={false} />
       </div>
     );
   }
 
   async function handleStartPlanning(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!courseId) return;
+    if (!courseId || savingBlock) return;
 
     setErrorByCourse((prev) => ({ ...prev, [courseId]: null }));
 
-    const startIso = toIsoWithLocalOffset(horizonStart);
-    const endIso = toIsoWithLocalOffset(horizonEnd);
-    if (!startIso || !endIso || Date.parse(startIso) >= Date.parse(endIso)) {
+    if (!rangeValid) {
       setErrorByCourse((prev) => ({
         ...prev,
-        [courseId]: "Elige un inicio válido y un fin posterior.",
+        [courseId]: "Elige una fecha de fin igual o posterior al inicio.",
       }));
       return;
     }
@@ -166,8 +173,8 @@ export function PlanningSection({
     try {
       const execution = await startPlanningRun(token, {
         course_id: courseId,
-        horizon_start: startIso,
-        horizon_end: endIso,
+        horizon_start: startDate.toISOString(),
+        horizon_end: endDate.toISOString(),
       });
       setExecutionsByCourse((prev) => ({
         ...prev,
@@ -186,27 +193,60 @@ export function PlanningSection({
     }
   }
 
+  const generating = startingPlan || planningExecution?.status === "pending" || planningExecution?.status === "running";
+
+  async function handleCompletion(blockId: string, completed: boolean) {
+    if (!courseId || !studyPlan || savingBlock || generating) return;
+    setSavingBlock(blockId);
+    setProgressError(null);
+    try {
+      const updated = await setStudyBlockCompletion(token, studyPlan.id, blockId, completed);
+      setPlansByCourse((previous) => ({ ...previous, [courseId]: updated }));
+    } catch (err) {
+      setProgressError({
+        courseId, message: err instanceof Error ? err.message : "No se pudo guardar tu progreso.",
+      });
+    } finally {
+      setSavingBlock(null);
+    }
+  }
+
+  function setPeriod(next: { start: string; end: string }) {
+    if (!courseId) return;
+    setPeriodByCourse((previous) => ({ ...previous, [courseId]: next }));
+    setErrorByCourse((previous) => ({ ...previous, [courseId]: null }));
+  }
+
+  const planPanel = (
+    <div key="plan" ref={planView} tabIndex={-1} aria-label="Plan de estudio">
+      <StudyCalendar key={courseId} plan={studyPlan} loading={canLoadLatest}
+        savingBlock={savingBlock} completionDisabled={generating}
+        completionError={progressError?.courseId === courseId ? progressError.message : null}
+        onCompletion={(blockId, completed) => void handleCompletion(blockId, completed)}
+        onGoToAvailability={onGoToAvailability}
+        onGoToEditor={(period) => {
+          if (period) setPeriod({ start: localDateValue(period.from), end: localDateValue(period.until) });
+          planEditor.current?.focus({ preventScroll: true });
+          planEditor.current?.scrollIntoView();
+        }}
+      />
+    </div>
+  );
+
   return (
     <div className="panel-grid">
-      <div className="card">
+      {studyPlan && planPanel}
+      <div className="card study-workflow">
         <div className="card-header">
           <div>
             <span className="badge badge--teal">{course.code}</span>
             <h2 className="card-title card-title--spaced">
-              Cronograma de estudio — {course.name}
+              Cronograma de estudio · {course.name}
             </h2>
             <p className="card-subtitle">
-              Genera bloques de estudio según tus actividades aprobadas y tu
-              disponibilidad registrada.
+              Elige qué días quieres planificar. Usaremos tus horarios guardados y las actividades del curso que confirmaste.
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={onGoToAvailability}
-          >
-            Editar disponibilidad
-          </button>
         </div>
 
         {error && (
@@ -216,44 +256,64 @@ export function PlanningSection({
         )}
 
         <form
+          ref={planEditor}
+          tabIndex={-1}
+          aria-label="Configurar cronograma"
           className="form-stack"
           onSubmit={(e) => void handleStartPlanning(e)}
         >
-          <div className="form-grid-2">
-            <div className="form-field">
-              <label className="form-label" htmlFor="horizon-start">
-                Inicio del horizonte
-              </label>
-              <input
-                id="horizon-start"
-                className="form-input"
-                type="datetime-local"
-                value={horizonStart}
-                onChange={(e) =>
-                  setHorizonStartByCourse((prev) => ({
-                    ...prev,
-                    [courseId]: e.target.value,
-                  }))
-                }
-              />
+          <fieldset className="study-fields form-stack" disabled={generating}>
+            <legend className="section-title">Período de estudio</legend>
+            <div className="btn-row">
+              {[
+                { label: "Hoy", preset: periodFromToday(1) },
+                { label: "Próximos 7 días", preset: periodFromToday(7) },
+                { label: "Próximos 14 días", preset: periodFromToday(14) },
+                {
+                  label: "Este mes",
+                  preset: {
+                    start: localDateValue(new Date(today.getFullYear(), today.getMonth(), 1)),
+                    end: localDateValue(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
+                  },
+                },
+              ].map(({ label, preset }) => {
+                const selected = period.start === preset.start && period.end === preset.end;
+                return (
+                  <button key={label} type="button"
+                    className={`btn btn-sm ${selected ? "btn-navy" : "btn-secondary"}`}
+                    aria-pressed={selected} onClick={() => setPeriod(preset)}>
+                    {label}
+                  </button>
+                );
+              })}
             </div>
-
-            <div className="form-field">
-              <label className="form-label" htmlFor="horizon-end">
-                Fin del horizonte
+            <div className="study-range-grid">
+              <label className="form-field">
+                <span className="form-label">Desde el día</span>
+                <input className="form-input" type="date" required value={period.start}
+                  onChange={(event) => setPeriod({ ...period, start: event.target.value })} />
               </label>
-              <input
-                id="horizon-end"
-                className="form-input"
-                type="datetime-local"
-                value={horizonEnd}
-                onChange={(e) =>
-                  setHorizonEndByCourse((prev) => ({
-                    ...prev,
-                    [courseId]: e.target.value,
-                  }))
-                }
-              />
+              <label className="form-field">
+                <span className="form-label">Hasta el día</span>
+                <input className="form-input" type="date" min={period.start} required value={period.end}
+                  onChange={(event) => setPeriod({ ...period, end: event.target.value })} />
+              </label>
+            </div>
+          </fieldset>
+
+          <div className="study-period-check">
+            {availableCount !== null && (
+              <p role="status">{availableCount === 0
+                ? "No tienes horarios guardados en estas fechas."
+                : `${availableCount} ${availableCount === 1 ? "horario disponible" : "horarios disponibles"} en estas fechas.`}</p>
+            )}
+            <div className="btn-row">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToAvailability}>
+                {availableCount === 0 ? "Agregar horarios" : "Ver disponibilidad"}
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToSyllabus}>
+                Revisar actividades
+              </button>
             </div>
           </div>
 
@@ -261,10 +321,19 @@ export function PlanningSection({
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={startingPlan || planningExecution?.status === "pending" || planningExecution?.status === "running"}
+              disabled={generating || savingBlock !== null}
             >
-              {startingPlan ? "Iniciando..." : "Planificar estudio"}
+              {generating ? "Generando…" : studyPlan ? "Recalcular cronograma" : "Generar cronograma"}
             </button>
+            {studyPlan && (
+              <button type="button" className="btn btn-secondary"
+                onClick={() => {
+                  planView.current?.focus({ preventScroll: true });
+                  planView.current?.scrollIntoView();
+                }}>
+                Ver plan
+              </button>
+            )}
           </div>
         </form>
 
@@ -291,12 +360,7 @@ export function PlanningSection({
         )}
       </div>
 
-      <StudyCalendar
-        key={generatedPlan?.id ?? courseId}
-        plan={studyPlan}
-        loading={canLoadLatest}
-        initialDate={generatedPlan?.horizon_start}
-      />
+      {!studyPlan && planPanel}
     </div>
   );
 }

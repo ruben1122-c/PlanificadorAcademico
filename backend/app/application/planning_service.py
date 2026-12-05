@@ -12,10 +12,17 @@ from app.domain.exceptions import (
     ValidationError,
 )
 from app.domain.models import AvailabilityWindow, PlanningExecution, StudyPlan
-from app.domain.planning_rules import PlanningActivity, StudyWindow
+from app.domain.planning_rules import PlanningActivity, StudyWindow, remaining_study_windows
 from app.domain.ports import CourseRepository, PlanningRepository
 
 logger = logging.getLogger(__name__)
+
+
+def _validate_availability(intervals: list[tuple[datetime, datetime]]) -> list[StudyWindow]:
+    try:
+        return [StudyWindow(start=start, end=end) for start, end in intervals]
+    except ValueError as exc:
+        raise ValidationError(str(exc)) from exc
 
 
 class StudyPlannerPipeline(Protocol):
@@ -51,16 +58,16 @@ class PlanningService:
         intervals: list[tuple[datetime, datetime]],
     ) -> list[AvailabilityWindow]:
         """Validate timezone-aware intervals and replace owner's availability."""
-        windows: list[StudyWindow] = []
-        for start_at, end_at in intervals:
-            try:
-                windows.append(StudyWindow(start=start_at, end=end_at))
-            except ValueError as exc:
-                raise ValidationError(str(exc)) from exc
-
         return self._planning_repository.replace_availability_for_owner(
             owner_id=owner_id,
-            windows=windows,
+            windows=_validate_availability(intervals),
+        )
+
+    def update_availability(
+        self, owner_id: UUID, remove_id: UUID | None, intervals: list[tuple[datetime, datetime]]
+    ) -> list[AvailabilityWindow]:
+        return self._planning_repository.update_availability_for_owner(
+            owner_id, remove_id, _validate_availability(intervals)
         )
 
     def list_availability(self, owner_id: UUID) -> list[AvailabilityWindow]:
@@ -142,6 +149,17 @@ class PlanningService:
                     horizon_start=horizon.start,
                 )
             )
+            eligible_ids = {activity.id for activity in eligible_activities}
+            completed_minutes: dict[UUID, int] = {}
+            completed_windows: list[StudyWindow] = []
+            if eligible_ids:
+                for block in self._planning_repository.list_completed_blocks(owner_id, course_id):
+                    if block.activity_id in eligible_ids:
+                        completed_minutes[block.activity_id] = (
+                            completed_minutes.get(block.activity_id, 0) + block.duration_minutes
+                        )
+                        completed_windows.append(StudyWindow(start=block.start_at, end=block.end_at))
+            availability_windows = remaining_study_windows(availability_windows, horizon, completed_windows)
             stage_timings["load_inputs_ms"] = round((time.monotonic() - t0) * 1000, 2)
 
             planning_activities: list[PlanningActivity] = []
@@ -150,13 +168,15 @@ class PlanningService:
             for act in eligible_activities:
                 if act.due_at is None or act.estimated_minutes is None:
                     continue
-                planning_activities.append(
-                    PlanningActivity(
-                        activity_id=act.id,
-                        due_at=act.due_at,
-                        estimated_minutes=act.estimated_minutes,
+                remaining = act.estimated_minutes - completed_minutes.get(act.id, 0)
+                if remaining > 0:
+                    planning_activities.append(
+                        PlanningActivity(
+                            activity_id=act.id,
+                            due_at=act.due_at,
+                            estimated_minutes=remaining,
+                        )
                     )
-                )
                 activities_snapshot.append(
                     {
                         "id": str(act.id),
@@ -271,3 +291,9 @@ class PlanningService:
         return self._planning_repository.get_study_plan_for_owner(
             plan_id=None, owner_id=owner_id, course_id=course_id
         )
+
+    def set_block_completion(
+        self, owner_id: UUID, plan_id: UUID, block_id: UUID, completed: bool
+    ) -> StudyPlan:
+        self._planning_repository.set_block_completion(owner_id, plan_id, block_id, completed)
+        return self.get_plan(plan_id, owner_id)

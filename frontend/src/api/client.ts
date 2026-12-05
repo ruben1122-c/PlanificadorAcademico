@@ -260,18 +260,19 @@ export function reviewActivity(
   );
 }
 
-export function getAvailability(token: string): Promise<AvailabilityWindow[]> {
-  return apiRequest<AvailabilityWindow[]>("/availability", { token });
+export function getAvailability(token: string, signal?: AbortSignal): Promise<AvailabilityWindow[]> {
+  return apiRequest<AvailabilityWindow[]>("/availability", { token, signal });
 }
 
-export function putAvailability(
+export function updateAvailability(
   token: string,
-  intervals: AvailabilityIntervalPayload[]
+  intervals: AvailabilityIntervalPayload[],
+  removeId: string | null,
 ): Promise<AvailabilityWindow[]> {
   return apiRequest<AvailabilityWindow[]>("/availability", {
-    method: "PUT",
+    method: "PATCH",
     token,
-    body: { intervals },
+    body: { intervals, remove_id: removeId },
   });
 }
 
@@ -295,6 +296,15 @@ export function getStudyPlan(
   return apiRequest<StudyPlan>(`/plans/${encodeURIComponent(planId)}${query}`, {
     token,
   });
+}
+
+export function setStudyBlockCompletion(
+  token: string, planId: string, blockId: string, completed: boolean,
+): Promise<StudyPlan> {
+  return apiRequest<StudyPlan>(
+    `/plans/${encodeURIComponent(planId)}/blocks/${encodeURIComponent(blockId)}/completion`,
+    { method: "PUT", token, body: { completed } },
+  );
 }
 
 export function getLatestStudyPlan(

@@ -844,37 +844,6 @@ textarea {
   font-size: 0.8125rem;
 }
 
-/* Availability & Schedule */
-.interval-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr auto;
-  gap: 0.75rem;
-  align-items: end;
-  padding: 0.85rem 0.95rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 10px;
-  background-color: var(--bg-subtle);
-}
-
-.availability-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid #eef2f6;
-}
-
-.availability-total {
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-}
-
-.availability-total strong {
-  color: var(--bg-navy);
-}
-
 .plan-block-row {
   display: flex;
   flex-wrap: wrap;
@@ -907,10 +876,6 @@ textarea {
 
   .app-main {
     padding: 1rem;
-  }
-
-  .interval-row {
-    grid-template-columns: 1fr;
   }
 
   .active-course-bar {

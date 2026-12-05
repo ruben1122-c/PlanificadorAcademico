@@ -42,14 +42,15 @@
   margin-bottom: 0.75rem;
 }
 
-.calendar-month-label {
+.calendar-period-label {
   font-family: var(--font-display);
   color: var(--bg-navy);
   font-size: 1.05rem;
   font-weight: 700;
   margin: 0;
-  text-transform: capitalize;
 }
+
+.calendar-period-label::first-letter { text-transform: uppercase; }
 
 .calendar-days,
 .calendar-entries {
@@ -145,6 +146,11 @@
   border-color: var(--bg-teal);
 }
 
+.calendar-day[data-selected="true"] {
+  outline: 2px solid var(--bg-teal);
+  outline-offset: -2px;
+}
+
 .calendar-day-number {
   font-size: 0.82rem;
   font-weight: 650;
@@ -185,24 +191,59 @@
   border-radius: 50%;
 }
 
-.calendar-message { margin: 0 0 0.75rem; }
+.calendar-message { margin: 0; }
 
-.calendar-detail {
-  box-sizing: border-box;
-  max-width: min(36rem, calc(100% - 2rem));
-  width: 100%;
-  max-height: calc(100dvh - 2rem);
-  padding: 1.25rem;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  color: var(--bg-navy);
-  box-shadow: var(--shadow-md);
-  overflow: auto;
+.calendar-period-options {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 0.9rem;
 }
 
-.calendar-detail::backdrop { background: rgb(15 41 66 / 50%); }
-.calendar-detail h4 { text-transform: capitalize; }
+.calendar-view-picker {
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 100%;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.calendar-period-jump {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.calendar-period .study-week-days { margin-bottom: 0.9rem; }
+
+.calendar-agenda {
+  display: grid;
+  gap: 1rem;
+}
+
+.calendar-agenda-day {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.calendar-agenda-day h5 {
+  margin: 0;
+  padding: 0.25rem 0;
+  color: var(--bg-navy);
+  font-size: 0.88rem;
+}
+
+.calendar-agenda-day h5::first-letter { text-transform: uppercase; }
+
+.calendar-agenda .calendar-entry {
+  padding: 0.55rem 0.75rem;
+  font-size: 0.92rem;
+}
 
 .calendar-entries {
   display: grid;
@@ -210,8 +251,10 @@
 }
 
 .calendar-entry {
-  display: grid;
-  gap: 0.2rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.65rem;
   padding: 0.4rem;
   border-inline-start: 3px solid var(--bg-teal);
   border-radius: 4px;
@@ -229,13 +272,17 @@
   font-size: 0.75rem;
 }
 
-.calendar-pending-title {
+.study-calendar .calendar-pending-title {
   margin-top: 1.25rem;
 }
 
 @media (max-width: 640px) {
   .calendar-summary {
-    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+
+  .calendar-stat {
+    padding: 0.45rem;
   }
 
   .calendar-preview-list {
@@ -255,4 +302,57 @@
   .calendar-day-top { flex-direction: column; justify-content: center; gap: 0.2rem; }
   .calendar-counts { gap: 0.12rem; }
   .calendar-count { min-width: 0.8rem; padding-inline: 0.1rem; }
+}
+
+.calendar-next {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.calendar-next > div {
+  display: grid;
+  align-content: start;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  border-inline-start: 3px solid var(--bg-teal);
+  border-radius: var(--radius-sm);
+  background: var(--bg-teal-soft);
+  color: var(--bg-navy);
+  overflow-wrap: anywhere;
+}
+
+.calendar-next > div + div {
+  border-color: #b45309;
+  background: #fff4dc;
+}
+
+.calendar-next span, .calendar-next small {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.calendar-entry-text {
+  display: grid;
+  flex: 1 1 10rem;
+  align-content: center;
+  gap: 0.2rem;
+  overflow-wrap: anywhere;
+}
+
+.calendar-entry-status {
+  color: #075e56;
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+
+.calendar-entry.is-completed { background: var(--bg-subtle); }
+.calendar-period-action { margin-top: 0.75rem; }
+.calendar-availability { margin-top: 0.75rem; }
+
+@media (max-width: 500px) {
+  .calendar-next { grid-template-columns: minmax(0, 1fr); }
+  .calendar-period-options { align-items: stretch; flex-direction: column; }
+  .calendar-period-jump { width: fit-content; }
 }

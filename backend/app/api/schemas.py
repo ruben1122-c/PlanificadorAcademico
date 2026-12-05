@@ -238,6 +238,10 @@ class AvailabilityPutRequest(BaseModel):
     intervals: list[AvailabilityIntervalRequest] = Field(default_factory=list)
 
 
+class AvailabilityUpdateRequest(AvailabilityPutRequest):
+    remove_id: UUID | None = None
+
+
 class AvailabilityWindowResponse(BaseModel):
     """Persisted availability interval representation."""
 
@@ -270,6 +274,11 @@ class StudyBlockResponse(BaseModel):
     start_at: datetime
     end_at: datetime
     duration_minutes: int
+    completed_at: datetime | None = None
+
+
+class StudyBlockCompletionRequest(BaseModel):
+    completed: bool
 
 
 class PlanPendingActivityResponse(BaseModel):
@@ -290,6 +299,7 @@ class PlannedActivityResponse(BaseModel):
     title: str
     due_at: datetime
     estimated_minutes: int
+    completed_minutes: int = 0
 
 
 class StudyPlanResponse(BaseModel):
@@ -308,4 +318,5 @@ class StudyPlanResponse(BaseModel):
     blocks: list[StudyBlockResponse]
     pending_activities: list[PlanPendingActivityResponse]
     activities: list[PlannedActivityResponse] = Field(default_factory=list)
+    previous_completed_blocks: list[StudyBlockResponse] = Field(default_factory=list)
     created_at: datetime

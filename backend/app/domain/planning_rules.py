@@ -31,6 +31,30 @@ class StudyBlock:
     window: StudyWindow
 
 
+def remaining_study_windows(
+    availability: list[StudyWindow],
+    horizon: StudyWindow,
+    completed: list[StudyWindow],
+) -> list[StudyWindow]:
+    """Keep the time inside the horizon and reserve previously completed blocks."""
+    remaining: list[StudyWindow] = []
+    completed = sorted(completed, key=lambda window: window.start)
+    for slot in availability:
+        cursor = max(slot.start, horizon.start)
+        end = min(slot.end, horizon.end)
+        for block in completed:
+            if block.end <= cursor:
+                continue
+            if block.start >= end or cursor >= end:
+                break
+            if cursor < block.start:
+                remaining.append(StudyWindow(start=cursor, end=block.start))
+            cursor = max(cursor, block.end)
+        if cursor < end:
+            remaining.append(StudyWindow(start=cursor, end=end))
+    return remaining
+
+
 def validate_study_plan(
     activities: list[PlanningActivity],
     availability: list[StudyWindow],
