@@ -3,6 +3,7 @@ import { ExecutionStage } from "./ExecutionStage";
 import { StudyCalendar } from "./StudyCalendar";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  getAvailability,
   getLatestStudyPlan,
   getStudyPlan,
   setStudyBlockCompletion,
@@ -15,7 +16,7 @@ import type {
   ExtractionExecution,
   StudyPlan,
 } from "../types/api";
-import { localDateValue, shiftLocalDay } from "../utils/studyDates";
+import { formatDuration, localDateFromValue, localDateValue, shiftLocalDay, weekStart } from "../utils/studyDates";
 import "./StudyWorkflow.css";
 
 interface PlanningSectionProps {
@@ -35,9 +36,9 @@ const EXECUTION_STATUS_LABELS: Record<ExecutionStatus, string> = {
   failed: "Con error",
 };
 
-function periodFromToday(days: number) {
-  const today = new Date();
-  return { start: localDateValue(today), end: localDateValue(shiftLocalDay(today, days - 1)) };
+function periodForWeek(offset: number) {
+  const start = shiftLocalDay(weekStart(new Date()), offset * 7);
+  return { start: localDateValue(start), end: localDateValue(shiftLocalDay(start, 6)) };
 }
 
 export function PlanningSection({
@@ -50,6 +51,12 @@ export function PlanningSection({
   onGoToSyllabus,
 }: PlanningSectionProps) {
   const [periodByCourse, setPeriodByCourse] = useState<Record<string, { start: string; end: string }>>({});
+  const [customPeriodByCourse, setCustomPeriodByCourse] = useState<Record<string, boolean>>({});
+  const [calendarViewByCourse, setCalendarViewByCourse] = useState<Record<string, "day" | "week" | "month">>({});
+  const [loadedAvailability, setLoadedAvailability] = useState<AvailabilityWindow[] | null>(availability);
+  const [availabilityStatus, setAvailabilityStatus] = useState<"loading" | "loaded" | "error">(availability === null ? "loading" : "loaded");
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  const [availabilityRetry, setAvailabilityRetry] = useState(0);
   const [executionsByCourse, setExecutionsByCourse] = useState<
     Record<string, ExtractionExecution>
   >({});
@@ -70,20 +77,31 @@ export function PlanningSection({
 
   const courseId = course?.id ?? null;
   const studyPlan = courseId ? (plansByCourse[courseId] ?? null) : null;
-  const today = new Date();
   const defaultPeriod = studyPlan
     ? {
       start: localDateValue(new Date(studyPlan.horizon_start)),
       end: localDateValue(new Date(Date.parse(studyPlan.horizon_end) - 1)),
-    } : periodFromToday(7);
+  } : periodForWeek(0);
   const period = (courseId && periodByCourse[courseId]) || defaultPeriod;
-  const startDate = new Date(`${period.start}T00:00`);
-  const endDate = shiftLocalDay(new Date(`${period.end}T00:00`), 1);
+  const startDate = localDateFromValue(period.start);
+  const endDate = shiftLocalDay(localDateFromValue(period.end), 1);
   const rangeValid = startDate < endDate;
-  const availableCount = rangeValid && availability
-    ? availability.filter((item) => Date.parse(item.start_at) < endDate.getTime()
-      && Date.parse(item.end_at) > startDate.getTime()).length
-    : null;
+  const selectedAvailability = availability ?? loadedAvailability;
+  const overlappingAvailability = rangeValid && selectedAvailability
+    ? selectedAvailability.flatMap((item) => {
+      const start = Math.max(Date.parse(item.start_at), startDate.getTime());
+      const end = Math.min(Date.parse(item.end_at), endDate.getTime());
+      return end > start ? [{ start, end }] : [];
+    }) : [];
+  const availableCount = overlappingAvailability.length;
+  const availableMinutes = overlappingAvailability.reduce((total, window) => total + (window.end - window.start) / 60_000, 0);
+  const availabilityReady = availabilityStatus === "loaded" && selectedAvailability !== null;
+  const presets = [
+    { label: "Esta semana", value: periodForWeek(0) },
+    { label: "Próxima semana", value: periodForWeek(1) },
+  ];
+  const isPreset = presets.some(({ value }) => value.start === period.start && value.end === period.end);
+  const showCustomDates = courseId ? (customPeriodByCourse[courseId] ?? !isPreset) : false;
   const planningExecution = courseId
     ? (executionsByCourse[courseId] ?? null)
     : null;
@@ -117,6 +135,33 @@ export function PlanningSection({
       });
     return () => controller.abort();
   }, [canLoadLatest, courseId, token]);
+
+  useEffect(() => {
+    if (availability !== null) {
+      setLoadedAvailability(availability);
+      setAvailabilityStatus("loaded");
+      setAvailabilityError(null);
+      return;
+    }
+    if (loadedAvailability !== null) {
+      setAvailabilityStatus("loaded");
+      return;
+    }
+    if (!visible) return;
+    const controller = new AbortController();
+    setAvailabilityStatus("loading");
+    setAvailabilityError(null);
+    void getAvailability(token, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      setLoadedAvailability(result);
+      setAvailabilityStatus("loaded");
+    }).catch((err: unknown) => {
+      if (controller.signal.aborted) return;
+      setAvailabilityError(err instanceof Error ? err.message : "No se pudo cargar tu disponibilidad.");
+      setAvailabilityStatus("error");
+    });
+    return () => controller.abort();
+  }, [availability, availabilityRetry, loadedAvailability, token, visible]);
 
   useExecutionPolling(token, visible ? planningExecution : null, async (updated, signal) => {
     if (!courseId) return;
@@ -168,6 +213,14 @@ export function PlanningSection({
       return;
     }
 
+    if (!availabilityReady || availableCount === 0) {
+      setErrorByCourse((prev) => ({
+        ...prev,
+        [courseId]: "No hay horarios de disponibilidad dentro del período elegido. Ajusta el período o registra tu disponibilidad.",
+      }));
+      return;
+    }
+
     setStartingByCourse((prev) => ({ ...prev, [courseId]: true }));
 
     try {
@@ -211,21 +264,26 @@ export function PlanningSection({
     }
   }
 
-  function setPeriod(next: { start: string; end: string }) {
+  function setPeriod(next: { start: string; end: string }, custom = false) {
     if (!courseId) return;
     setPeriodByCourse((previous) => ({ ...previous, [courseId]: next }));
+    setCustomPeriodByCourse((previous) => ({ ...previous, [courseId]: custom }));
     setErrorByCourse((previous) => ({ ...previous, [courseId]: null }));
   }
 
   const planPanel = (
     <div key="plan" ref={planView} tabIndex={-1} aria-label="Plan de estudio">
       <StudyCalendar key={courseId} plan={studyPlan} loading={canLoadLatest}
+        initialView={courseId ? calendarViewByCourse[courseId] : undefined}
+        onViewChange={(view) => {
+          if (courseId) setCalendarViewByCourse((previous) => ({ ...previous, [courseId]: view }));
+        }}
         savingBlock={savingBlock} completionDisabled={generating}
         completionError={progressError?.courseId === courseId ? progressError.message : null}
         onCompletion={(blockId, completed) => void handleCompletion(blockId, completed)}
         onGoToAvailability={onGoToAvailability}
         onGoToEditor={(period) => {
-          if (period) setPeriod({ start: localDateValue(period.from), end: localDateValue(period.until) });
+          if (period) setPeriod({ start: localDateValue(period.from), end: localDateValue(period.until) }, true);
           planEditor.current?.focus({ preventScroll: true });
           planEditor.current?.scrollIntoView();
         }}
@@ -266,50 +324,52 @@ export function PlanningSection({
             <legend className="section-title">Período de estudio</legend>
             <div className="btn-row">
               {[
-                { label: "Hoy", preset: periodFromToday(1) },
-                { label: "Próximos 7 días", preset: periodFromToday(7) },
-                { label: "Próximos 14 días", preset: periodFromToday(14) },
-                {
-                  label: "Este mes",
-                  preset: {
-                    start: localDateValue(new Date(today.getFullYear(), today.getMonth(), 1)),
-                    end: localDateValue(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
-                  },
-                },
-              ].map(({ label, preset }) => {
-                const selected = period.start === preset.start && period.end === preset.end;
+                ...presets,
+                { label: "Elegir fechas", value: period },
+              ].map(({ label, value }) => {
+                const selected = label === "Elegir fechas"
+                  ? showCustomDates
+                  : !showCustomDates && period.start === value.start && period.end === value.end;
                 return (
                   <button key={label} type="button"
                     className={`btn btn-sm ${selected ? "btn-navy" : "btn-secondary"}`}
-                    aria-pressed={selected} onClick={() => setPeriod(preset)}>
+                    aria-pressed={selected} onClick={() => label === "Elegir fechas"
+                      ? setPeriod(period, true) : setPeriod(value)}>
                     {label}
                   </button>
                 );
               })}
             </div>
-            <div className="study-range-grid">
+            {showCustomDates && <div className="study-range-grid">
               <label className="form-field">
-                <span className="form-label">Desde el día</span>
+                <span className="form-label">Desde (incluido)</span>
                 <input className="form-input" type="date" required value={period.start}
-                  onChange={(event) => setPeriod({ ...period, start: event.target.value })} />
+                  onChange={(event) => setPeriod({ ...period, start: event.target.value }, true)} />
               </label>
               <label className="form-field">
-                <span className="form-label">Hasta el día</span>
+                <span className="form-label">Hasta (incluido)</span>
                 <input className="form-input" type="date" min={period.start} required value={period.end}
-                  onChange={(event) => setPeriod({ ...period, end: event.target.value })} />
+                  onChange={(event) => setPeriod({ ...period, end: event.target.value }, true)} />
               </label>
-            </div>
+            </div>}
           </fieldset>
 
           <div className="study-period-check">
-            {availableCount !== null && (
-              <p role="status">{availableCount === 0
-                ? "No tienes horarios guardados en estas fechas."
-                : `${availableCount} ${availableCount === 1 ? "horario disponible" : "horarios disponibles"} en estas fechas.`}</p>
+            {!availabilityReady && availabilityStatus === "loading" && <p role="status">Cargando disponibilidad…</p>}
+            {availabilityStatus === "error" && <div className="study-period-status" role="alert">
+              <p>No se pudo cargar tu disponibilidad. {availabilityError}</p>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAvailabilityRetry((value) => value + 1)}>Reintentar</button>
+            </div>}
+            {availabilityReady && selectedAvailability?.length === 0 && <p role="status">Registra tu disponibilidad para generar un cronograma</p>}
+            {availabilityReady && (selectedAvailability?.length ?? 0) > 0 && availableCount === 0 && (
+              <p role="status">No tienes horas disponibles para estas fechas</p>
+            )}
+            {availabilityReady && availableCount > 0 && (
+              <p role="status">{availableCount} {availableCount === 1 ? "franja disponible" : "franjas disponibles"} · {formatDuration(availableMinutes)} en total</p>
             )}
             <div className="btn-row">
               <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToAvailability}>
-                {availableCount === 0 ? "Agregar horarios" : "Ver disponibilidad"}
+                {availabilityReady && selectedAvailability?.length === 0 ? "Ir a Disponibilidad" : "Editar disponibilidad"}
               </button>
               <button type="button" className="btn btn-secondary btn-sm" onClick={onGoToSyllabus}>
                 Revisar actividades
@@ -321,7 +381,7 @@ export function PlanningSection({
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={generating || savingBlock !== null}
+              disabled={generating || savingBlock !== null || !availabilityReady || availableCount === 0}
             >
               {generating ? "Generando…" : studyPlan ? "Recalcular cronograma" : "Generar cronograma"}
             </button>

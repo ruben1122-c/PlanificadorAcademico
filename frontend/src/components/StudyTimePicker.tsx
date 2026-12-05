@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { clockValue } from "../utils/studyDates";
 
 interface StudyTimePickerProps {
@@ -22,6 +22,8 @@ export function StudyTimePicker({
   const pointerStart = useRef<number | null>(null);
   const dragged = useRef(false);
   const range = preview ?? [start, end];
+
+  useEffect(() => setPreview(null), [start, end]);
 
   function slotAt(event: PointerEvent<HTMLDivElement>) {
     const value = document.elementFromPoint(event.clientX, event.clientY)

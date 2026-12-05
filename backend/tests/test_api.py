@@ -1,20 +1,55 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from datetime import datetime, timezone
 from uuid import uuid4
 
 import httpx
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_auth_service, get_course_service
+from app.api.dependencies import get_auth_service, get_course_service, get_planning_service
 from app.application.auth_service import AuthService
 from app.application.course_service import CourseService
+from app.application.planning_service import PlanningService
 from app.domain.models import AuthenticatedUser, AuthSession, Course
 from app.infrastructure.supabase_auth import SupabaseAuthGateway
 from app.main import app
 
 
 class CourseAccessTest(unittest.TestCase):
+    def test_planning_endpoint_rejects_run_without_availability_before_enqueue(self):
+        user = AuthenticatedUser(uuid4(), "student@example.com")
+        course_id = uuid4()
+        course = Course(course_id, user.id, "CS101", "Arquitectura", None, None, None,
+                        datetime.now(timezone.utc), datetime.now(timezone.utc))
+
+        class Auth:
+            def get_current_user(self, token):
+                return user
+
+        planning_repository = MagicMock()
+        planning_repository.list_availability_for_owner.return_value = []
+        course_repository = MagicMock()
+        course_repository.get_by_id_for_owner.return_value = course
+        service = PlanningService(planning_repository, course_repository, None, "test-model")
+        app.dependency_overrides[get_auth_service] = Auth
+        app.dependency_overrides[get_planning_service] = lambda: service
+        self.addCleanup(app.dependency_overrides.clear)
+
+        with TestClient(app) as client:
+            response = client.post(
+                "/api/v1/planning-runs",
+                headers={"Authorization": "Bearer test-token"},
+                json={
+                    "course_id": str(course_id),
+                    "horizon_start": "2026-12-07T00:00:00-05:00",
+                    "horizon_end": "2026-12-14T00:00:00-05:00",
+                },
+            )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("disponibilidad dentro del período", response.json()["detail"])
+        planning_repository.create_planning_execution.assert_not_called()
+
     def test_browser_session_is_http_only_and_rejects_cross_origin_writes(self):
         user = AuthenticatedUser(uuid4(), "student@example.com")
         revoked = []

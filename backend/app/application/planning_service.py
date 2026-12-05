@@ -91,6 +91,15 @@ class PlanningService:
         except ValueError as exc:
             raise ValidationError(str(exc)) from exc
 
+        saved_windows = [
+            StudyWindow(start=row.start_at, end=row.end_at)
+            for row in self._planning_repository.list_availability_for_owner(owner_id)
+        ]
+        if not self._has_availability_in_horizon(saved_windows, horizon):
+            raise ValidationError(
+                "Registra al menos un horario de disponibilidad dentro del período elegido antes de generar el cronograma."
+            )
+
         return self._planning_repository.create_planning_execution(
             owner_id=owner_id,
             course_id=course.id,
@@ -141,6 +150,10 @@ class PlanningService:
                 StudyWindow(start=row.start_at, end=row.end_at)
                 for row in availability_rows
             ]
+            if not self._has_availability_in_horizon(availability_windows, horizon):
+                raise ValidationError(
+                    "Ya no hay horarios de disponibilidad dentro del período elegido. Actualiza tu disponibilidad y vuelve a generar el cronograma."
+                )
 
             eligible_activities = (
                 self._planning_repository.list_plannable_activities_for_owner(
@@ -290,6 +303,15 @@ class PlanningService:
             raise CourseNotFoundError("Curso no encontrado.")
         return self._planning_repository.get_study_plan_for_owner(
             plan_id=None, owner_id=owner_id, course_id=course_id
+        )
+
+    @staticmethod
+    def _has_availability_in_horizon(
+        windows: list[StudyWindow], horizon: StudyWindow
+    ) -> bool:
+        return any(
+            window.start < horizon.end and window.end > horizon.start
+            for window in windows
         )
 
     def set_block_completion(

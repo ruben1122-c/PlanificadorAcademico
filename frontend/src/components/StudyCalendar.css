@@ -311,6 +311,24 @@
   margin-bottom: 0.75rem;
 }
 
+.calendar-today {
+  display: grid;
+  gap: 0.55rem;
+  margin-bottom: 0.85rem;
+  padding: 0.8rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.calendar-today h4 { margin: 0; color: var(--bg-navy); }
+.calendar-today-next { display: grid; gap: 0.2rem; }
+.calendar-today-next span,
+.calendar-today-next small { color: var(--text-secondary); font-size: 0.85rem; }
+.calendar-today .calendar-entries { gap: 0.45rem; }
+.calendar-next--deadline { grid-template-columns: minmax(0, 1fr); }
+.calendar-next--deadline > div { border-color: #b45309; background: #fff4dc; }
+
 .calendar-next > div {
   display: grid;
   align-content: start;

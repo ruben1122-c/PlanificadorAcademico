@@ -104,6 +104,8 @@ interface StudyCalendarProps extends CompletionActions {
   completionError: string | null;
   onGoToAvailability: () => void;
   onGoToEditor: (period?: { from: Date; until: Date }) => void;
+  initialView?: CalendarView;
+  onViewChange?: (view: CalendarView) => void;
 }
 
 function initialDate(plan: StudyPlan | null) {
@@ -113,8 +115,9 @@ function initialDate(plan: StudyPlan | null) {
   return today >= start && today.getTime() < Date.parse(plan.horizon_end) ? today : start;
 }
 
-export function StudyCalendar({ plan, loading, completionError, onGoToAvailability, onGoToEditor, ...completion }: StudyCalendarProps) {
-  const [view, setView] = useState<CalendarView>("week");
+export function StudyCalendar({ plan, loading, completionError, onGoToAvailability, onGoToEditor, initialView, onViewChange, ...completion }: StudyCalendarProps) {
+  const [view, setViewState] = useState<CalendarView>(() => initialView ?? (
+    typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches ? "day" : "week"));
   const [date, setDate] = useState(() => initialDate(plan));
   const calendarPanel = useRef<HTMLElement>(null);
   const today = new Date();
@@ -139,6 +142,8 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
   }) : [];
   const agenda = weekEntries.filter(({ entries }) => entries.length > 0);
   const dayEntries = view === "day" ? entriesForDay(plan, date) : [];
+  const todayEntries = entriesForDay(plan, today);
+  const todayStudyEntries = todayEntries.filter((entry) => entry.kind === "study");
   const activityById = new Map((plan?.activities ?? []).map((activity) => [activity.id, activity]));
   const assignedMs = new Map<string, number>();
   let totalPlannedMinutes = 0;
@@ -160,6 +165,11 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
   const todayValue = localDateValue(today);
   const dateValue = localDateValue(date);
 
+  function setView(next: CalendarView) {
+    setViewState(next);
+    onViewChange?.(next);
+  }
+
   function openDay(day: Date) {
     setDate(day);
     setView("day");
@@ -177,15 +187,17 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
         </div>
         {plan && <button type="button" className="btn btn-secondary btn-sm" onClick={() => onGoToEditor()}>Ajustar fechas</button>}
       </div>
+      {plan && <section className="calendar-today" aria-label="Estudio de hoy">
+        <h4>Hoy</h4>
+        {todayStudyEntries.length > 0 ? <CalendarEntries entries={todayStudyEntries} {...completion} />
+          : upcomingBlock && nextBlockDate ? <div className="calendar-today-next">
+            <span>Tu próximo bloque de estudio</span>
+            <strong>{upcomingBlock.activity_title ?? "Actividad de estudio"}</strong>
+            <small>{dateFormat.format(nextBlockDate)} · {localTimeFormat.format(nextBlockDate)} – {localTimeFormat.format(new Date(upcomingBlock.end_at))}</small>
+          </div> : <p className="calendar-message">Hoy no tienes bloques de estudio ni bloques próximos.</p>}
+      </section>}
       {plan && (
-        <div className="calendar-next">
-          <div>
-            <span>{nextBlockDate && localDateValue(nextBlockDate) === todayValue ? "Estudio de hoy" : "Próximo bloque de estudio"}</span>
-            {upcomingBlock && nextBlockDate ? <>
-              <strong>{upcomingBlock.activity_title ?? "Actividad de estudio"}</strong>
-              <small>{dateFormat.format(nextBlockDate)} · {localTimeFormat.format(nextBlockDate)} – {localTimeFormat.format(new Date(upcomingBlock.end_at))}</small>
-            </> : <strong>No tienes bloques próximos</strong>}
-          </div>
+        <div className="calendar-next calendar-next--deadline">
           <div>
             <span>Próxima evaluación</span>
             {upcomingDeadline && nextDeadlineDate ? <>
@@ -354,8 +366,9 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
               <li key={item.id} className="doc-row">
                 <strong>{activity?.title ?? item.activity_title ?? "Actividad sin título"}</strong>
                 <span className="badge badge--warning">
-                  {item.reason === "INSUFFICIENT_AVAILABILITY" ? "Disponibilidad insuficiente" : item.reason}
-                  {remaining ? ` · Faltan ${remaining} min` : ""}
+                  {item.reason === "INSUFFICIENT_AVAILABILITY" && remaining
+                    ? `Faltan ${remaining} min por programar para ${activity?.title ?? item.activity_title ?? "esta actividad"}`
+                    : item.reason === "INSUFFICIENT_AVAILABILITY" ? "Disponibilidad insuficiente" : item.reason}
                 </span>
               </li>
             );

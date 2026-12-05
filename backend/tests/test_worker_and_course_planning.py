@@ -12,6 +12,7 @@ from app.domain.exceptions import (
     CourseNotFoundError,
     ExternalServiceError,
     PlanNotFoundError,
+    ValidationError,
 )
 from app.domain.models import Course, ExtractionExecution, PlanningExecution, StudyPlan
 from app.domain.planning_rules import PlanningActivity, StudyWindow
@@ -20,6 +21,59 @@ from app.worker import DurableWorker
 
 
 class CoursePlanningAndWorkerTest(unittest.TestCase):
+    def test_planning_run_requires_availability_with_positive_overlap_before_enqueue(self):
+        owner_id, course_id = uuid4(), uuid4()
+        start = datetime(2026, 12, 4, 16, tzinfo=timezone.utc)
+        end = start + timedelta(days=7)
+        repo = MagicMock()
+        repo.list_availability_for_owner.return_value = [
+            SimpleNamespace(start_at=start - timedelta(hours=1), end_at=start),
+            SimpleNamespace(start_at=end, end_at=end + timedelta(hours=1)),
+        ]
+        courses = MagicMock()
+        courses.get_by_id_for_owner.return_value = SimpleNamespace(id=course_id)
+        service = PlanningService(repo, courses, MagicMock(), "test-model")
+
+        with self.assertRaisesRegex(ValidationError, "disponibilidad dentro del período"):
+            service.start_planning_run(owner_id, course_id, start, end)
+
+        repo.create_planning_execution.assert_not_called()
+
+    def test_planning_run_accepts_availability_partially_inside_horizon(self):
+        owner_id, course_id = uuid4(), uuid4()
+        start = datetime(2026, 12, 4, 16, tzinfo=timezone.utc)
+        end = start + timedelta(days=7)
+        repo = MagicMock()
+        repo.list_availability_for_owner.return_value = [
+            SimpleNamespace(start_at=start - timedelta(minutes=30), end_at=start + timedelta(minutes=30)),
+        ]
+        repo.create_planning_execution.return_value = SimpleNamespace(id=uuid4())
+        courses = MagicMock()
+        courses.get_by_id_for_owner.return_value = SimpleNamespace(id=course_id)
+        service = PlanningService(repo, courses, MagicMock(), "test-model")
+
+        service.start_planning_run(owner_id, course_id, start, end)
+
+        repo.create_planning_execution.assert_called_once()
+
+    def test_worker_fails_queued_run_if_availability_was_removed(self):
+        owner_id, course_id, execution_id = uuid4(), uuid4(), uuid4()
+        start = datetime(2026, 12, 4, 16, tzinfo=timezone.utc)
+        end = start + timedelta(days=7)
+        repo = MagicMock()
+        repo.list_availability_for_owner.return_value = []
+        courses = MagicMock()
+        courses.get_by_id_for_owner.return_value = SimpleNamespace(id=course_id)
+        pipeline = MagicMock()
+        service = PlanningService(repo, courses, pipeline, "test-model")
+
+        service.run_planning_job(execution_id, owner_id, course_id, start, end, "worker-1")
+
+        pipeline.run.assert_not_called()
+        repo.list_plannable_activities_for_owner.assert_not_called()
+        failed = repo.mark_planning_execution_failed.call_args.kwargs
+        self.assertIn("Ya no hay horarios de disponibilidad", failed["error_message"])
+
     def test_replanning_reserves_completed_blocks_and_schedules_only_remaining_minutes(self):
         owner_id, course_id, execution_id = uuid4(), uuid4(), uuid4()
         partial_id, done_id, archived_id = uuid4(), uuid4(), uuid4()
@@ -131,6 +185,9 @@ class CoursePlanningAndWorkerTest(unittest.TestCase):
 
         planning_repo = MagicMock()
         planning_repo.list_availability_for_owner.return_value = []
+        planning_repo.list_availability_for_owner.return_value = [
+            SimpleNamespace(start_at=now, end_at=now + timedelta(hours=2))
+        ]
         planning_repo.list_plannable_activities_for_owner.return_value = []
 
         course_repo = MagicMock()

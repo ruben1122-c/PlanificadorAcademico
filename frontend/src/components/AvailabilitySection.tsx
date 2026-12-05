@@ -119,6 +119,7 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const startInput = useRef<HTMLInputElement>(null);
+  const endWasChosen = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -133,7 +134,21 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
   }, [loadAttempt, onAvailabilityChange, token]);
 
   function updateDraft(field: keyof HourDraft, value: string) {
-    setDraft((previous) => ({ ...previous, [field]: value }));
+    setDraft((previous) => {
+      if (field === "start") {
+        const startMinutes = value ? clockMinutes(value) : 0;
+        const suggestedEnd = clockValue((startMinutes + 60) % 1440);
+        const endDay = value && startMinutes + 60 >= 1440
+          ? localDateValue(shiftLocalDay(localDateFromValue(previous.day), 1)) : "";
+        return {
+          ...previous,
+          start: value,
+          ...(!endWasChosen.current ? { end: value ? suggestedEnd : "", endDay: value ? endDay : "" } : {}),
+        };
+      }
+      if (field === "end") endWasChosen.current = value !== "";
+      return { ...previous, [field]: value };
+    });
     setAnchor(null);
     setError(null);
     setMessage(null);
@@ -153,6 +168,7 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
   }
 
   function selectTime(start: number, end: number) {
+    endWasChosen.current = true;
     setDraft((previous) => ({
       ...previous,
       start: clockValue(start),
@@ -163,10 +179,29 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
     setMessage(null);
   }
 
+  function chooseDuration(minutes: number) {
+    if (!draft.start) {
+      setError("Elige primero la hora de inicio.");
+      startInput.current?.focus();
+      return;
+    }
+    const end = clockMinutes(draft.start) + minutes;
+    endWasChosen.current = true;
+    setDraft((previous) => ({
+      ...previous,
+      end: clockValue(end % 1440),
+      endDay: end >= 1440 ? localDateValue(shiftLocalDay(localDateFromValue(previous.day), 1)) : "",
+    }));
+    setAnchor(null);
+    setError(null);
+    setMessage(null);
+  }
+
   function handleEdit(window: AvailabilityWindow) {
     const start = new Date(window.start_at);
     const end = new Date(window.end_at);
     const day = localDateValue(start);
+    endWasChosen.current = true;
     setDraft({
       day,
       start: localTimeFormat.format(start),
@@ -220,8 +255,12 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
         setError(`La hora elegida no existe en ${localDayFormat.format(date)} por el cambio de hora local.`);
         return;
       }
-      if ([...others, ...intervals].some((window) => start.getTime() < Date.parse(window.end_at) && end.getTime() > Date.parse(window.start_at))) {
-        setError(`Este horario se cruza con otro el ${localDayFormat.format(date)}. Ajusta las horas o elige otro día.`);
+      const conflict = [...others, ...intervals].find((window) => start.getTime() < Date.parse(window.end_at) && end.getTime() > Date.parse(window.start_at));
+      if (conflict) {
+        const overlapAt = new Date(Math.max(start.getTime(), Date.parse(conflict.start_at)));
+        const existingStart = new Date(conflict.start_at);
+        const existingEnd = new Date(conflict.end_at);
+        setError(`Conflicto el ${localDayFormat.format(overlapAt)}: intentas guardar ${localTimeFormat.format(start)}–${localTimeFormat.format(end)} y ya existe ${localTimeFormat.format(existingStart)}–${localTimeFormat.format(existingEnd)}. Corrige las horas o los días; no se guardó ninguna repetición.`);
         return;
       }
       intervals.push({ start_at: start.toISOString(), end_at: end.toISOString() });
@@ -229,6 +268,7 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
     const feedback = editingId ? "Horario actualizado."
       : intervals.length === 1 ? "Horario guardado." : `${intervals.length} horarios guardados.`;
     if (await save(intervals, editingId, feedback)) {
+      endWasChosen.current = false;
       setEditingId(null);
       setDraft(freshDraft(draft.day));
       setRepeat(false);
@@ -250,7 +290,9 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
     end: Date.parse(window.end_at) >= shiftLocalDay(selectedDate, 1).getTime() ? 1440 : clockMinutes(localTimeFormat.format(new Date(window.end_at))),
   }));
   const repeatedDates = repeat ? repeatDates(selectedDate, repeatUntil, repeatDays) : [];
-  const lastRepeat = repeatedDates[repeatedDates.length - 1];
+  const recurrenceLabel = repeat
+    ? `${WEEKDAYS.filter(({ id }) => repeatDays.includes(id)).map(({ name }) => name.toLowerCase()).join(" y ") || "Elige días"}${repeatUntil ? ` · hasta el ${new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "long" }).format(localDateFromValue(repeatUntil))}` : ""}`
+    : localDayFormat.format(selectedDate);
 
   return (
     <div className="card study-workflow">
@@ -279,26 +321,48 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
       {!windows && !loadError && <p className="loading-state" role="status">Cargando tus horarios…</p>}
 
       {windows && <>
-        <StudyWeek
-          week={week} selectedDay={draft.day} onDayChange={chooseDate}
-          onWeekChange={(newWeek) => chooseDate(shiftLocalDay(newWeek, (selectedDate.getDay() + 6) % 7))}
-          daySummary={(date) => {
-            const count = dayWindows(sorted, date).length;
-            return { count, label: `${count} ${count === 1 ? "horario" : "horarios"}` };
-          }}
-          disabled={saving}
-        />
-        <div className="study-workflow-grid">
-          <form className="study-editor form-stack" onSubmit={(event) => void handleSave(event)}>
+        <form className="study-editor form-stack" onSubmit={(event) => void handleSave(event)}>
             <h3 className="section-title">{editingId ? "Editar horario" : "Agregar un horario"}</h3>
             <fieldset className="study-fields form-stack" disabled={saving}>
+              <fieldset className="study-fields study-recurrence form-stack">
+                <legend className="form-label">Días</legend>
+                {!editingId && <div className="btn-row">
+                  <button type="button" className={`btn btn-sm ${repeat ? "btn-secondary" : "btn-navy"}`}
+                    aria-pressed={!repeat} onClick={() => setRepeat(false)}>Solo este día</button>
+                  <button type="button" className={`btn btn-sm ${repeat ? "btn-navy" : "btn-secondary"}`}
+                    aria-pressed={repeat} onClick={() => {
+                      if (!repeat) {
+                        setRepeatDays([selectedDate.getDay()]);
+                        setRepeatUntil(localDateValue(shiftLocalDay(selectedDate, 27)));
+                        setRepeat(true);
+                      }
+                    }}>Repetir cada semana</button>
+                </div>}
+                {repeat && !editingId && <>
+                  <div className="study-repeat-days" role="group" aria-label="Repetir en estos días">
+                    {WEEKDAYS.map(({ id, name }) => (
+                      <label key={id}>
+                        <input type="checkbox" checked={repeatDays.includes(id)}
+                          onChange={(event) => setRepeatDays((previous) =>
+                            event.target.checked ? [...previous, id] : previous.filter((day) => day !== id))} />
+                        <span>{name.slice(0, 3)}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <label className="form-field">
+                    <span className="form-label">Hasta cuándo</span>
+                    <input className="form-input" type="date" min={draft.day} required value={repeatUntil}
+                      onChange={(event) => setRepeatUntil(event.target.value)} />
+                  </label>
+                </>}
+              </fieldset>
               <div className="study-selected-date">
                 <strong>{localDayFormat.format(selectedDate)}</strong>
                 <details>
                   <summary>Ir a otra fecha</summary>
                   <label className="form-field study-end-day">
                     <span className="form-label">Ir a una fecha</span>
-                    <input className="form-input" type="date" value={draft.day}
+                    <input className="form-input" type="date" value={draft.day} disabled={editingId !== null}
                       onChange={(event) => {
                         const date = localDateFromValue(event.target.value);
                         if (Number.isFinite(date.getTime())) chooseDate(date);
@@ -306,12 +370,6 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
                   </label>
                 </details>
               </div>
-              <StudyTimePicker
-                start={clockMinutes(draft.start)}
-                end={draft.endDay ? 1440 : clockMinutes(draft.end)}
-                anchor={anchor} onAnchorChange={setAnchor} onRangeChange={selectTime} occupied={occupied}
-                disabled={saving || !draft.day}
-              />
               <div className="study-time-grid">
                 <label className="form-field">
                   <span className="form-label">Desde</span>
@@ -326,6 +384,12 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
                     onChange={(event) => updateDraft("end", event.target.value)} />
                 </label>
               </div>
+              <div className="study-duration-buttons" role="group" aria-label="Duración del horario">
+                {[30, 60, 120].map((minutes) => <button type="button" className="btn btn-secondary btn-sm" key={minutes}
+                  disabled={saving || !draft.start} onClick={() => chooseDuration(minutes)}>
+                  {minutes === 30 ? "30 min" : `${minutes / 60} h`}
+                </button>)}
+              </div>
               <details open={draft.endDay ? true : undefined}>
                 <summary>Termina otro día</summary>
                 <label className="form-field study-end-day">
@@ -334,54 +398,19 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
                     onChange={(event) => updateDraft("endDay", event.target.value)} />
                 </label>
               </details>
-              {!editingId && (
-                <fieldset className="study-fields study-recurrence form-stack">
-                  <legend className="form-label">Repetición</legend>
-                  <div className="btn-row">
-                    <button type="button" className={`btn btn-sm ${repeat ? "btn-secondary" : "btn-navy"}`}
-                      aria-pressed={!repeat} onClick={() => setRepeat(false)}>Solo este día</button>
-                    <button type="button" className={`btn btn-sm ${repeat ? "btn-navy" : "btn-secondary"}`}
-                      aria-pressed={repeat} onClick={() => {
-                        if (!repeat) {
-                          setRepeatDays([selectedDate.getDay()]);
-                          setRepeatUntil(localDateValue(shiftLocalDay(selectedDate, 27)));
-                          setRepeat(true);
-                        }
-                      }}>Repetir cada semana</button>
-                  </div>
-                  {repeat && <>
-                    <div className="study-repeat-days" role="group" aria-label="Repetir en estos días">
-                      {WEEKDAYS.map(({ id, name }) => (
-                        <label key={id}>
-                          <input type="checkbox" checked={repeatDays.includes(id)}
-                            onChange={(event) => setRepeatDays((previous) =>
-                              event.target.checked ? [...previous, id] : previous.filter((day) => day !== id))} />
-                          <span>{name}</span>
-                        </label>
-                      ))}
-                    </div>
-                    <label className="form-field">
-                      <span className="form-label">Repetir hasta el día</span>
-                      <input className="form-input" type="date" min={draft.day} required value={repeatUntil}
-                        onChange={(event) => setRepeatUntil(event.target.value)} />
-                    </label>
-                    <p className="study-repeat-preview" role="status">
-                      {lastRepeat
-                        ? `${WEEKDAYS.filter(({ id }) => repeatDays.includes(id)).map(({ name }) => name.toLowerCase()).join(", ")}${draft.start && draft.end ? ` de ${draft.start} a ${draft.end}` : ""} hasta el ${localDayFormat.format(lastRepeat)} · ${repeatedDates.length} ${repeatedDates.length === 1 ? "horario" : "horarios"}`
-                        : "Elige los días que quieres repetir."}
-                    </p>
-                  </>}
-                </fieldset>
-              )}
             </fieldset>
+            <p className="study-save-summary" aria-live="polite">
+              {`${recurrenceLabel} · ${draft.start || "--:--"}–${draft.end || "--:--"}${draft.endDay ? " (día siguiente)" : ""}${repeat && repeatedDates.length ? ` · ${repeatedDates.length} ${repeatedDates.length === 1 ? "franja" : "franjas"}` : ""}`}
+            </p>
             {error && <p id="study-hours-error" className="alert alert--error" role="alert">{error}</p>}
             {message && <p className="alert alert--success" role="status">{message}</p>}
             <div className="btn-row">
               <button type="submit" className="btn btn-primary" disabled={saving}>
-                {saving ? "Guardando…" : repeat ? "Guardar horarios" : "Guardar horario"}
+                {saving ? "Guardando…" : editingId ? "Guardar solo este día" : repeat ? "Guardar horarios" : "Guardar horario"}
               </button>
               {(editingId || draft.start || draft.end || draft.endDay) && (
                 <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => {
+                  endWasChosen.current = false;
                   setEditingId(null);
                   setDraft(freshDraft(draft.day));
                   setRepeat(false);
@@ -391,8 +420,27 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
                 }}>Cancelar</button>
               )}
             </div>
-          </form>
+        </form>
 
+        <details className="study-grid-disclosure">
+          <summary>Elegir en la cuadrícula</summary>
+          <StudyTimePicker
+            start={clockMinutes(draft.start)}
+            end={draft.endDay ? 1440 : clockMinutes(draft.end)}
+            anchor={anchor} onAnchorChange={setAnchor} onRangeChange={selectTime} occupied={occupied}
+            disabled={saving || !draft.day}
+          />
+        </details>
+
+        <StudyWeek
+          week={week} selectedDay={draft.day} onDayChange={chooseDate}
+          onWeekChange={(newWeek) => chooseDate(shiftLocalDay(newWeek, (selectedDate.getDay() + 6) % 7))}
+          daySummary={(date) => {
+            const count = dayWindows(sorted, date).length;
+            return { count, label: `${count} ${count === 1 ? "horario" : "horarios"}` };
+          }}
+          disabled={saving}
+        />
           <div>
             <h3 className="section-title study-list-title">Horarios del día</h3>
             {selectedWindows.length === 0
@@ -400,7 +448,6 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
               : <SavedHours windows={selectedWindows} busy={saving || editingId !== null} onEdit={handleEdit} onRemove={(window) => void handleRemove(window)} />}
             {editingId && <p className="card-subtitle">Cambiarás solo este horario.</p>}
           </div>
-        </div>
       </>}
     </div>
   );
