@@ -106,8 +106,10 @@ class DocumentRepository(Protocol):
         """Release this upload only if it belongs to the caller and expected phase."""
 
     def get_syllabus_status(
-        self, owner_id: UUID, course_id: UUID, document_id: UUID | None
+        self, owner_id: UUID, course_id: UUID
     ) -> SyllabusStatus: ...
+
+    def select_active_syllabus(self, owner_id: UUID, course_id: UUID, document_id: UUID) -> None: ...
 
     def list_by_owner(
         self, owner_id: UUID, course_id: UUID | None = None
@@ -115,7 +117,7 @@ class DocumentRepository(Protocol):
         """List documents owned by owner_id, optionally filtered by course_id."""
 
     def get_by_id_for_owner(
-        self, document_id: UUID, owner_id: UUID
+        self, document_id: UUID, owner_id: UUID, *, active_only: bool = False
     ) -> SyllabusDocument | None:
         """Return a document if it belongs to owner_id."""
 

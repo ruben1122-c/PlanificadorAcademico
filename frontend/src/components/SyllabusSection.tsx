@@ -9,6 +9,7 @@ import {
   listCourseDocuments,
   reserveSyllabusUpload,
   reviewActivity,
+  selectActiveSyllabus,
   startDocumentExtraction,
   uploadCourseDocument,
 } from "../api/client";
@@ -75,10 +76,11 @@ export function SyllabusSection({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [startingExtraction, setStartingExtraction] = useState(false);
+  const [selectingSyllabus, setSelectingSyllabus] = useState(false);
 
   const [activities, setActivities] = useState<ExtractedActivity[]>([]);
   const [conflicts, setConflicts] = useState<ExtractionConflict[]>([]);
-  const [activityDocumentId, setActivityDocumentId] = useState<string | null>(null);
+  const [loadedExecutionId, setLoadedExecutionId] = useState<string | null>(null);
   const [activitiesError, setActivitiesError] = useState<string | null>(null);
 
   const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
@@ -92,27 +94,17 @@ export function SyllabusSection({
   const mounted = useRef(false);
   const previousUpload = useRef<ActiveSyllabusUpload | null>(null);
   const uploadAttempt = useRef<UploadReservation | null>(null);
-  const authorizedDocumentId = documents.some((item) => item.id === documentId)
-    ? documentId
-    : null;
-  const { snapshot, statusError, refreshStatus } = useSyllabusStatus(
-    token, courseId, authorizedDocumentId, visible,
-  );
-  const status = snapshot?.status;
-  const selectedDocId = authorizedDocumentId ?? (
-    documentId && !documentsLoaded ? null : status?.document?.id ?? documents[0]?.id ?? null
-  );
-  const selectedExecution = status?.execution?.document_id === selectedDocId
-    ? status.execution
-    : null;
-  const completedExecutionId = selectedExecution?.status === "completed"
-    ? selectedExecution.id
-    : null;
+  const { status, statusError, refreshStatus } = useSyllabusStatus(token, courseId, visible);
+  const selectedDocId = status?.document?.id ?? null;
+  const selectionRequired = status?.selection_required ?? false;
+  const selectedExecution = status?.execution ?? null;
+  const completedExecutionId = status?.completed_execution_id ?? null;
   const execution = status?.active_execution ?? selectedExecution;
   const courseBusy = Boolean(status?.upload || status?.active_execution);
   const canStartOperation = Boolean(status)
-    && !statusError && !courseBusy && !uploading && !startingExtraction;
-  const activitiesLoading = selectedDocId !== activityDocumentId && !activitiesError;
+    && !statusError && !courseBusy && !uploading && !startingExtraction && !selectingSyllabus;
+  const activitiesLoaded = Boolean(completedExecutionId) && loadedExecutionId === completedExecutionId;
+  const activitiesLoading = Boolean(completedExecutionId) && !activitiesLoaded && !activitiesError;
   const visibleConflicts = conflicts.filter((conflict) =>
     conflict.conflict_type !== "missing_due_date" ||
     !activities.some((activity) =>
@@ -131,7 +123,7 @@ export function SyllabusSection({
   }, [uploadAttemptKey]);
 
   useEffect(() => {
-    if (!courseId || !visible || documentsLoaded) return;
+    if (!courseId || !visible || !selectionRequired || documentsLoaded) return;
     const controller = new AbortController();
     const { signal } = controller;
     setDocumentsError(null);
@@ -139,10 +131,7 @@ export function SyllabusSection({
     void listCourseDocuments(token, courseId, signal)
       .then((list) => {
         if (signal.aborted) return;
-        setDocuments((current) => [
-          ...current.filter((document) => !list.some((item) => item.id === document.id)),
-          ...list,
-        ]);
+        setDocuments(list);
         setDocumentsLoaded(true);
       })
       .catch((err) => {
@@ -151,26 +140,20 @@ export function SyllabusSection({
         }
       });
     return () => controller.abort();
-  }, [token, courseId, visible, documentsLoaded]);
+  }, [token, courseId, visible, selectionRequired, documentsLoaded]);
 
   useEffect(() => {
-    const latest = snapshot?.latestDocument;
-    if (latest) {
-      setDocuments((current) => current.some((item) => item.id === latest.id)
-        ? current
-        : [latest, ...current]);
-    }
-    if (!snapshot) return;
+    if (!status) return;
+    const latest = status.document;
     const previous = previousUpload.current;
-    previousUpload.current = snapshot.status.upload;
-    if (snapshot.status.upload || uploading) return;
+    previousUpload.current = status.upload;
+    if (status.upload || uploading) return;
     const attempt = uploadAttempt.current;
     if (attempt && courseId && latest?.id === attempt.upload_id) {
       uploadAttempt.current = null;
       saveUploadAttempt(uploadAttemptKey, null);
-      if (!documentId) onDocumentChange(courseId, latest.id);
       setError(null);
-      setNotice("PDF guardado. Puedes iniciar la extracción desde la lista de documentos.");
+      setNotice("PDF guardado. Puedes iniciar la extracción del sílabo activo.");
       return;
     }
     const expiry = attempt?.expires_at ?? previous?.expires_at;
@@ -178,21 +161,21 @@ export function SyllabusSection({
       uploadAttempt.current = null;
       saveUploadAttempt(uploadAttemptKey, null);
       setError(null);
-      setNotice("La reserva venció. Si el PDF no aparece en la lista, vuelve a seleccionarlo.");
+      setNotice("La reserva venció. Selecciona el PDF para volver a intentar la carga.");
     }
-  }, [snapshot, courseId, uploadAttemptKey, uploading, documentId, onDocumentChange]);
+  }, [status, courseId, uploadAttemptKey, uploading]);
 
   useEffect(() => {
-    if (courseId && documentsLoaded && documentId && !authorizedDocumentId) {
-      onDocumentChange(courseId, null);
+    if (courseId && status && !uploading && !selectingSyllabus && documentId && documentId !== selectedDocId) {
+      onDocumentChange(courseId, selectedDocId, "replace");
     }
-  }, [courseId, documentsLoaded, documentId, authorizedDocumentId, onDocumentChange]);
+  }, [courseId, status, uploading, selectingSyllabus, documentId, selectedDocId, onDocumentChange]);
 
   useEffect(() => {
     setEditingActivityId(null);
     setActivitiesError(null);
-    setActivityDocumentId(null);
-    if (!selectedDocId || !visible) return;
+    setLoadedExecutionId(null);
+    if (!selectedDocId || !completedExecutionId || !visible) return;
     const controller = new AbortController();
     const { signal } = controller;
     void getDocumentActivities(token, selectedDocId, signal)
@@ -200,7 +183,7 @@ export function SyllabusSection({
         if (signal.aborted) return;
         setActivities(result.activities);
         setConflicts(result.conflicts);
-        setActivityDocumentId(selectedDocId);
+        setLoadedExecutionId(completedExecutionId);
       })
       .catch((err) => {
         if (!signal.aborted) {
@@ -248,6 +231,10 @@ export function SyllabusSection({
       setError("Selecciona un archivo PDF antes de subir.");
       return;
     }
+    if (
+      status?.document &&
+      !window.confirm(`¿Activar «${selectedFile.name}» como sílabo de «${course?.name}»? Tendrás que revisar las actividades del sílabo activo antes de generar un cronograma nuevo.`)
+    ) return;
 
     setUploading(true);
     setError(null);
@@ -257,16 +244,14 @@ export function SyllabusSection({
       announceSyllabusChange(courseId);
       uploadAttempt.current = reservation;
       saveUploadAttempt(uploadAttemptKey, reservation);
-      if (mounted.current) onDocumentChange(courseId, null);
       const uploaded = await uploadCourseDocument(token, courseId, selectedFile, reservation.upload_id);
       uploadAttempt.current = null;
       saveUploadAttempt(uploadAttemptKey, null);
       if (!mounted.current) return;
-      setDocuments((current) => [uploaded, ...current.filter((item) => item.id !== uploaded.id)]);
       onDocumentChange(courseId, uploaded.id);
       setSelectedFile(null);
       form.reset();
-      setNotice("PDF guardado. Puedes iniciar la extracción desde la lista de documentos.");
+      setNotice("PDF guardado. Puedes iniciar la extracción del sílabo activo.");
     } catch (err) {
       if (!mounted.current) return;
       if (err instanceof ApiError && err.status === 409) {
@@ -275,7 +260,6 @@ export function SyllabusSection({
         if (err instanceof ApiError && [413, 415, 422].includes(err.status)) {
           uploadAttempt.current = null;
           saveUploadAttempt(uploadAttemptKey, null);
-          onDocumentChange(courseId, authorizedDocumentId);
         }
         setError(err instanceof Error ? err.message : "No se pudo subir el sílabo.");
       }
@@ -284,6 +268,25 @@ export function SyllabusSection({
       if (mounted.current) {
         refreshStatus();
         setUploading(false);
+      }
+    }
+  }
+
+  async function handleSelectSyllabus(targetDocumentId: string) {
+    if (!courseId || !selectionRequired || !canStartOperation) return;
+    setSelectingSyllabus(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await selectActiveSyllabus(token, courseId, targetDocumentId);
+      if (mounted.current) onDocumentChange(courseId, targetDocumentId, "replace");
+    } catch (err) {
+      if (mounted.current) setError(err instanceof Error ? err.message : "No se pudo seleccionar el sílabo.");
+    } finally {
+      announceSyllabusChange(courseId);
+      if (mounted.current) {
+        refreshStatus();
+        setSelectingSyllabus(false);
       }
     }
   }
@@ -370,7 +373,7 @@ export function SyllabusSection({
         <form className="upload-form" onSubmit={(e) => void handleUpload(e)}>
           <div className="form-field upload-field">
             <label className="form-label" htmlFor="syllabus-pdf-upload">
-              Archivo de sílabo (PDF)
+              {status?.document ? "Nuevo sílabo (PDF)" : "Archivo de sílabo (PDF)"}
             </label>
             <input
               key={courseId}
@@ -387,7 +390,7 @@ export function SyllabusSection({
             className="btn btn-primary"
             disabled={!canStartOperation || !selectedFile}
           >
-            {uploading ? "Subiendo PDF..." : "Subir sílabo PDF"}
+            {uploading ? "Subiendo PDF..." : status?.document ? "Actualizar sílabo" : "Subir sílabo PDF"}
           </button>
         </form>
 
@@ -440,20 +443,22 @@ export function SyllabusSection({
         <hr className="divider divider--spaced" />
 
         <SyllabusDocumentsList
+          document={status?.document ?? null}
+          selectionRequired={selectionRequired}
+          statusLoaded={Boolean(status)}
           documents={documents}
           documentsLoaded={documentsLoaded}
           documentsError={documentsError}
-          selectedDocId={selectedDocId}
-          selectedExecution={selectedExecution}
+          completedExecutionId={completedExecutionId}
           execution={execution}
           canStartOperation={canStartOperation}
-          onSelectDocument={(docId) => onDocumentChange(courseId, docId, "push")}
+          onActivateDocument={(docId) => void handleSelectSyllabus(docId)}
           onStartExtraction={(docId) => void handleStartExtraction(docId)}
         />
       </div>
 
-      {selectedDocId && (
-        <div className="card">
+      {selectedDocId && completedExecutionId && (
+        <div className="card" id="actividades-del-silabo">
           {activitiesLoading && (
             <div className="loading-state" role="status">
               Cargando actividades y conflictos...
@@ -466,21 +471,20 @@ export function SyllabusSection({
             </p>
           )}
 
-          {activityDocumentId === selectedDocId && (
+          {activitiesLoaded && (
             <SyllabusConflictsAlert conflicts={visibleConflicts} />
           )}
 
-          {activityDocumentId === selectedDocId && activities.length === 0 && (
+          {activitiesLoaded && activities.length === 0 && (
             <div className="empty-state">
               <p className="empty-state-title">Sin actividades extraídas</p>
               <p className="empty-state-text empty-state-text--compact">
-                Ejecuta &ldquo;Extraer con IA&rdquo; sobre el documento para
-                identificar evaluaciones y tareas.
+                La extracción de este sílabo no encontró evaluaciones ni tareas.
               </p>
             </div>
           )}
 
-          {activityDocumentId === selectedDocId && activities.length > 0 && (
+          {activitiesLoaded && activities.length > 0 && (
             <div className="panel-grid">
               <div className="card-header card-header--compact">
                 <h3 className="card-title">

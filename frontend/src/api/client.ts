@@ -184,13 +184,18 @@ export function reserveSyllabusUpload(
 export function getCourseSyllabusStatus(
   token: string,
   courseId: string,
-  documentId?: string | null,
   signal?: AbortSignal
 ): Promise<CourseSyllabusStatus> {
-  const query = documentId ? `?document_id=${encodeURIComponent(documentId)}` : "";
   return apiRequest<CourseSyllabusStatus>(
-    `/courses/${encodeURIComponent(courseId)}/syllabus-status${query}`,
+    `/courses/${encodeURIComponent(courseId)}/syllabus-status`,
     { token, signal }
+  );
+}
+
+export function selectActiveSyllabus(token: string, courseId: string, documentId: string): Promise<void> {
+  return apiRequest<void>(
+    `/courses/${encodeURIComponent(courseId)}/active-syllabus/${encodeURIComponent(documentId)}`,
+    { method: "PUT", token }
   );
 }
 

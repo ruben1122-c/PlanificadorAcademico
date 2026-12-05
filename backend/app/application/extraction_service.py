@@ -233,7 +233,9 @@ class ExtractionService:
         self, document_id: UUID, owner_id: UUID
     ) -> tuple[list[ExtractedActivity], list[ExtractionConflict]]:
         """Return extracted activities and conflicts for an owner-scoped document."""
-        document = self._document_repository.get_by_id_for_owner(document_id, owner_id)
+        document = self._document_repository.get_by_id_for_owner(
+            document_id, owner_id, active_only=True
+        )
         if document is None:
             raise DocumentNotFoundError("Documento no encontrado.")
 

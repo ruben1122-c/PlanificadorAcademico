@@ -5,7 +5,7 @@ from uuid import UUID
 
 import psycopg
 
-from app.domain.exceptions import ExternalServiceError
+from app.domain.exceptions import ExternalServiceError, ValidationError
 from app.domain.models import (
     AvailabilityWindow,
     ExtractedActivity,
@@ -18,7 +18,11 @@ from app.domain.models import (
 from app.domain.planning_rules import StudyBlock, StudyWindow
 from app.infrastructure.db import get_db_connection
 from app.infrastructure.extraction_repository import PostgresExtractionRepository
-from app.infrastructure.syllabus_course_lock import require_course
+from app.infrastructure.syllabus_course_lock import (
+    CURRENT_SYLLABUS_RESULTS,
+    latest_active_extraction,
+    require_course,
+)
 from app.infrastructure.agent_job_quota import consume_agent_job
 
 _AVAILABILITY_COLUMNS = (
@@ -172,9 +176,10 @@ class PostgresPlanningRepository:
         """List approved/edited activities for course_id with human estimate and timezone-aware due_at."""
         query = f"""
             SELECT {_ACTIVITY_COLUMNS}
-            FROM public.activities
+            FROM public.activities AS a
             WHERE owner_id = %s
               AND course_id = %s
+              AND {CURRENT_SYLLABUS_RESULTS}
               AND review_status IN ('approved', 'edited')
               AND estimated_minutes IS NOT NULL
               AND estimated_minutes > 0
@@ -219,6 +224,8 @@ class PostgresPlanningRepository:
             with get_db_connection(self._database_url) as conn:
                 with conn.cursor() as cur:
                     require_course(cur, owner_id, course_id, lock=True)
+                    if latest_active_extraction(cur, owner_id, course_id) is None:
+                        raise ValidationError("Extrae el sílabo activo antes de generar un cronograma.")
                     consume_agent_job(cur, owner_id)
                     cur.execute(
                         query,
@@ -497,6 +504,21 @@ class PostgresPlanningRepository:
         try:
             with get_db_connection(self._database_url) as conn:
                 with conn.cursor() as cur:
+                    require_course(cur, owner_id, course_id, lock=True)
+                    extraction_id = latest_active_extraction(cur, owner_id, course_id)
+                    if extraction_id is None:
+                        raise ValidationError("Extrae el sílabo activo antes de generar un cronograma.")
+                    activity_ids = [UUID(item["id"]) for item in activities_snapshot]
+                    if activity_ids:
+                        cur.execute(
+                            "SELECT count(*) AS total FROM public.activities "
+                            "WHERE owner_id = %s AND course_id = %s AND execution_id = %s AND id = ANY(%s)",
+                            (owner_id, course_id, extraction_id, activity_ids),
+                        )
+                        if cur.fetchone()["total"] != len(activity_ids):
+                            raise ValidationError(
+                                "El sílabo activo cambió. Vuelve a generar el cronograma."
+                            )
                     # Idempotency on expired-lease recovery: replace any partial/prior plan for execution_id
                     cur.execute(
                         """

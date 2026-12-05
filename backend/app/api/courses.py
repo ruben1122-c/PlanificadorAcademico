@@ -91,9 +91,19 @@ def reserve_upload(
 @router.get("/{course_id}/syllabus-status", response_model=SyllabusStatusResponse)
 def get_syllabus_status(
     course_id: UUID,
-    document_id: UUID | None = None,
     current_user: AuthenticatedUser = Depends(get_current_user),
     document_service: DocumentService = Depends(get_document_service),
 ) -> SyllabusStatusResponse:
-    syllabus = document_service.get_syllabus_status(current_user.id, course_id, document_id)
+    syllabus = document_service.get_syllabus_status(current_user.id, course_id)
     return SyllabusStatusResponse.model_validate(syllabus)
+
+
+@router.put("/{course_id}/active-syllabus/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def select_active_syllabus(
+    course_id: UUID,
+    document_id: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    document_service: DocumentService = Depends(get_document_service),
+) -> Response:
+    document_service.select_active_syllabus(current_user.id, course_id, document_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

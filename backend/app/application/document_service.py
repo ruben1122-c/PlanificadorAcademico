@@ -54,10 +54,11 @@ class DocumentService:
             owner_id, course_id, self._sanitize_filename(filename)
         )
 
-    def get_syllabus_status(
-        self, owner_id: UUID, course_id: UUID, document_id: UUID | None
-    ) -> SyllabusStatus:
-        return self._document_repository.get_syllabus_status(owner_id, course_id, document_id)
+    def get_syllabus_status(self, owner_id: UUID, course_id: UUID) -> SyllabusStatus:
+        return self._document_repository.get_syllabus_status(owner_id, course_id)
+
+    def select_active_syllabus(self, owner_id: UUID, course_id: UUID, document_id: UUID) -> None:
+        self._document_repository.select_active_syllabus(owner_id, course_id, document_id)
 
     def _validate_upload(
         self, filename: str | None, content_type: str | None, content: bytes

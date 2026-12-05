@@ -1,15 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCourseSyllabusStatus, getExecutionStatus } from "../api/client";
-import type {
-  CourseSyllabusStatus,
-  ExtractionExecution,
-  SyllabusDocument,
-} from "../types/api";
-
-interface SyllabusSnapshot {
-  status: CourseSyllabusStatus;
-  latestDocument: SyllabusDocument | null;
-}
+import type { CourseSyllabusStatus, ExtractionExecution } from "../types/api";
 
 function syllabusChannelName(courseId: string) {
   return `planificador:syllabus:${courseId}`;
@@ -25,16 +16,15 @@ export function announceSyllabusChange(courseId: string) {
 export function useSyllabusStatus(
   token: string,
   courseId: string | null,
-  documentId: string | null,
   visible: boolean,
 ) {
-  const [snapshot, setSnapshot] = useState<SyllabusSnapshot | null>(null);
+  const [status, setStatus] = useState<CourseSyllabusStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const activePoll = useRef<AbortController | null>(null);
   const refresh = useCallback(() => {
     activePoll.current?.abort();
-    setSnapshot(null);
+    setStatus(null);
     setError(null);
     setVersion((previous) => previous + 1);
   }, []);
@@ -63,15 +53,12 @@ export function useSyllabusStatus(
           if (signal.aborted) return;
           if (updated.status === "pending" || updated.status === "running") {
             activeExecution = updated;
-            setSnapshot((previous) => previous && ({
+            setStatus((previous) => previous && ({
               ...previous,
-              status: {
-                ...previous.status,
-                active_execution: updated,
-                execution: previous.status.document?.id === updated.document_id
-                  ? updated
-                  : previous.status.execution,
-              },
+              active_execution: updated,
+              execution: previous.document?.id === updated.document_id
+                ? updated
+                : previous.execution,
             }));
             setError(null);
             return;
@@ -79,14 +66,11 @@ export function useSyllabusStatus(
           activeExecution = null;
         }
 
-        const current = await getCourseSyllabusStatus(token, targetCourseId, null, signal);
-        const status = documentId && current.document?.id !== documentId
-          ? await getCourseSyllabusStatus(token, targetCourseId, documentId, signal)
-          : current;
+        const current = await getCourseSyllabusStatus(token, targetCourseId, signal);
         if (signal.aborted) return;
-        activeExecution = status.active_execution;
-        uploadActive = Boolean(status.upload);
-        setSnapshot({ status, latestDocument: current.document });
+        activeExecution = current.active_execution;
+        uploadActive = Boolean(current.upload);
+        setStatus(current);
         setError(null);
       } catch (error) {
         if (!signal.aborted) {
@@ -131,7 +115,7 @@ export function useSyllabusStatus(
       window.removeEventListener("focus", refreshWhenVisible);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [courseId, documentId, token, version, visible]);
+  }, [courseId, token, version, visible]);
 
-  return { snapshot, statusError: error, refreshStatus: refresh };
+  return { status, statusError: error, refreshStatus: refresh };
 }

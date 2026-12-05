@@ -2,6 +2,7 @@ from typing import Any
 from uuid import UUID
 
 import psycopg
+from psycopg import Cursor
 
 from app.domain.exceptions import DocumentNotFoundError, ExternalServiceError, SyllabusBusyError
 from app.domain.models import SyllabusDocument, SyllabusStatus, UploadReservation
@@ -10,6 +11,7 @@ from app.infrastructure.extraction_repository import _EXECUTION_COLUMNS, Postgre
 from app.infrastructure.syllabus_course_lock import (
     ACTIVE_EXTRACTION,
     ACTIVE_UPLOAD,
+    latest_active_extraction,
     require_course,
     require_idle_syllabus,
 )
@@ -18,6 +20,23 @@ _DOCUMENT_COLUMNS = (
     "id, owner_id, course_id, filename, content_type, file_size, "
     "storage_bucket, storage_path, sha256, created_at"
 )
+
+
+def _set_active_syllabus(
+    cur: Cursor[dict[str, Any]], owner_id: UUID, course_id: UUID, document_id: UUID
+) -> None:
+    """Switch the active PDF while the caller holds the course lock."""
+    cur.execute(
+        """
+        UPDATE public.documents SET is_active = FALSE
+        WHERE owner_id = %s AND course_id = %s AND id <> %s AND is_active IS NOT FALSE
+        """,
+        (owner_id, course_id, document_id),
+    )
+    cur.execute(
+        "UPDATE public.documents SET is_active = TRUE WHERE owner_id = %s AND course_id = %s AND id = %s",
+        (owner_id, course_id, document_id),
+    )
 
 
 class PostgresDocumentRepository:
@@ -117,6 +136,7 @@ class PostgresDocumentRepository:
                 )
                 existing = cur.fetchone()
                 if existing is not None:
+                    _set_active_syllabus(cur, owner_id, course_id, existing["id"])
                     cur.execute(
                         "UPDATE public.syllabus_upload_reservations "
                         "SET status = 'ready', document_id = %s, sha256 = %s WHERE id = %s",
@@ -173,6 +193,7 @@ class PostgresDocumentRepository:
                     ),
                 )
                 row = cur.fetchone()
+                _set_active_syllabus(cur, owner_id, course_id, upload_id)
                 cur.execute(
                     "UPDATE public.syllabus_upload_reservations "
                     "SET status = 'ready', document_id = %s WHERE id = %s",
@@ -204,9 +225,25 @@ class PostgresDocumentRepository:
         except psycopg.Error as exc:
             raise ExternalServiceError("No se pudo liberar la reserva de carga.") from exc
 
-    def get_syllabus_status(
-        self, owner_id: UUID, course_id: UUID, document_id: UUID | None
-    ) -> SyllabusStatus:
+    def select_active_syllabus(self, owner_id: UUID, course_id: UUID, document_id: UUID) -> None:
+        try:
+            with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
+                require_course(cur, owner_id, course_id, lock=True)
+                require_idle_syllabus(cur, owner_id, course_id)
+                cur.execute(
+                    """
+                    SELECT id FROM public.documents
+                    WHERE owner_id = %s AND course_id = %s AND id = %s AND is_active IS NOT FALSE
+                    """,
+                    (owner_id, course_id, document_id),
+                )
+                if cur.fetchone() is None:
+                    raise DocumentNotFoundError("Sílabo no disponible para este curso.")
+                _set_active_syllabus(cur, owner_id, course_id, document_id)
+        except psycopg.Error as exc:
+            raise ExternalServiceError("No se pudo seleccionar el sílabo activo.") from exc
+
+    def get_syllabus_status(self, owner_id: UUID, course_id: UUID) -> SyllabusStatus:
         try:
             with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
                 cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -224,33 +261,22 @@ class PostgresDocumentRepository:
                     (owner_id, course_id),
                 )
                 active_execution = cur.fetchone()
-                selected_id = document_id
-                if selected_id is None and active_execution is not None:
-                    selected_id = active_execution["document_id"]
-                if selected_id is not None:
+                cur.execute(
+                    f"SELECT {_DOCUMENT_COLUMNS} FROM public.documents "
+                    "WHERE owner_id = %s AND course_id = %s AND is_active IS TRUE",
+                    (owner_id, course_id),
+                )
+                document = cur.fetchone()
+                selection_required = False
+                if document is None:
                     cur.execute(
-                        f"SELECT {_DOCUMENT_COLUMNS} FROM public.documents "
-                        "WHERE owner_id = %s AND course_id = %s AND id = %s",
-                        (owner_id, course_id, selected_id),
+                        "SELECT EXISTS (SELECT 1 FROM public.documents "
+                        "WHERE owner_id = %s AND course_id = %s AND is_active IS NULL) AS pending",
+                        (owner_id, course_id),
                     )
-                    document = cur.fetchone()
-                    if document is None:
-                        raise DocumentNotFoundError("Documento no encontrado.")
-                else:
-                    cur.execute(
-                        f"""
-                        SELECT {_DOCUMENT_COLUMNS} FROM public.documents
-                        WHERE owner_id = %s AND course_id = %s
-                        ORDER BY GREATEST(created_at, (
-                            SELECT max(created_at) FROM public.syllabus_upload_reservations
-                            WHERE status = 'ready' AND owner_id = %s AND course_id = %s
-                              AND document_id = documents.id
-                        )) DESC, id DESC LIMIT 1
-                        """,
-                        (owner_id, course_id, owner_id, course_id),
-                    )
-                    document = cur.fetchone()
+                    selection_required = cur.fetchone()["pending"]
                 execution = None
+                completed_execution_id = None
                 if document is not None:
                     cur.execute(
                         f"SELECT {_EXECUTION_COLUMNS} FROM public.extraction_executions "
@@ -259,11 +285,18 @@ class PostgresDocumentRepository:
                         (owner_id, course_id, document["id"]),
                     )
                     execution = cur.fetchone()
+                    if execution:
+                        completed_execution_id = (
+                            execution["id"] if execution["status"] == "completed"
+                            else latest_active_extraction(cur, owner_id, course_id)
+                        )
                 return SyllabusStatus(
                     upload=self._row_to_upload(upload) if upload is not None else None,
                     document=self._row_to_document(document) if document is not None else None,
                     execution=PostgresExtractionRepository._row_to_execution(execution) if execution is not None else None,
                     active_execution=PostgresExtractionRepository._row_to_execution(active_execution) if active_execution is not None else None,
+                    selection_required=selection_required,
+                    completed_execution_id=completed_execution_id,
                 )
         except psycopg.Error as exc:
             raise ExternalServiceError("No se pudo consultar el estado del sílabo.") from exc
@@ -276,7 +309,7 @@ class PostgresDocumentRepository:
             query = f"""
                 SELECT {_DOCUMENT_COLUMNS}
                 FROM public.documents
-                WHERE owner_id = %s AND course_id = %s
+                WHERE owner_id = %s AND course_id = %s AND is_active IS NOT FALSE
                 ORDER BY created_at DESC
             """
             params: tuple[Any, ...] = (owner_id, course_id)
@@ -284,7 +317,7 @@ class PostgresDocumentRepository:
             query = f"""
                 SELECT {_DOCUMENT_COLUMNS}
                 FROM public.documents
-                WHERE owner_id = %s
+                WHERE owner_id = %s AND is_active IS NOT FALSE
                 ORDER BY created_at DESC
             """
             params = (owner_id,)
@@ -302,7 +335,7 @@ class PostgresDocumentRepository:
         return [self._row_to_document(row) for row in rows]
 
     def get_by_id_for_owner(
-        self, document_id: UUID, owner_id: UUID
+        self, document_id: UUID, owner_id: UUID, *, active_only: bool = False
     ) -> SyllabusDocument | None:
         """Fetch a document by id and owner_id."""
         query = f"""
@@ -310,6 +343,8 @@ class PostgresDocumentRepository:
             FROM public.documents
             WHERE id = %s AND owner_id = %s
         """
+        if active_only:
+            query += " AND is_active IS TRUE"
         try:
             with get_db_connection(self._database_url) as conn:
                 with conn.cursor() as cur:

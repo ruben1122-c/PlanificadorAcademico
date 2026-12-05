@@ -12,7 +12,11 @@ from app.domain.models import (
     ExtractionExecution,
 )
 from app.infrastructure.db import get_db_connection
-from app.infrastructure.syllabus_course_lock import require_course, require_idle_syllabus
+from app.infrastructure.syllabus_course_lock import (
+    CURRENT_SYLLABUS_RESULTS,
+    require_course,
+    require_idle_syllabus,
+)
 from app.infrastructure.agent_job_quota import consume_agent_job
 
 _EXECUTION_COLUMNS = (
@@ -139,11 +143,12 @@ class PostgresExtractionRepository:
                 with conn.cursor() as cur:
                     require_course(cur, owner_id, course_id, lock=True)
                     cur.execute(
-                        "SELECT id FROM public.documents WHERE id = %s AND owner_id = %s AND course_id = %s FOR UPDATE",
+                        "SELECT id FROM public.documents WHERE id = %s AND owner_id = %s "
+                        "AND course_id = %s AND is_active IS TRUE",
                         (document_id, owner_id, course_id),
                     )
                     if cur.fetchone() is None:
-                        raise DocumentNotFoundError("Documento no encontrado.")
+                        raise DocumentNotFoundError("El documento no es el sílabo activo del curso.")
                     cur.execute(
                         f"SELECT {_EXECUTION_COLUMNS} FROM public.extraction_executions "
                         "WHERE document_id = %s AND owner_id = %s AND status <> 'failed' "
@@ -553,8 +558,9 @@ class PostgresExtractionRepository:
         """List extracted activities for a document belonging to owner_id."""
         query = f"""
             SELECT {_ACTIVITY_COLUMNS}
-            FROM public.activities
+            FROM public.activities AS a
             WHERE document_id = %s AND owner_id = %s
+              AND {CURRENT_SYLLABUS_RESULTS}
             ORDER BY source_page ASC, due_date ASC NULLS LAST, created_at ASC
         """
         try:
@@ -575,8 +581,9 @@ class PostgresExtractionRepository:
         """List extraction conflicts for a document belonging to owner_id."""
         query = f"""
             SELECT {_CONFLICT_COLUMNS}
-            FROM public.extraction_conflicts
+            FROM public.extraction_conflicts AS a
             WHERE document_id = %s AND owner_id = %s
+              AND {CURRENT_SYLLABUS_RESULTS}
             ORDER BY created_at ASC
         """
         try:
@@ -597,8 +604,9 @@ class PostgresExtractionRepository:
         """Fetch a single activity belonging to owner_id."""
         query = f"""
             SELECT {_ACTIVITY_COLUMNS}
-            FROM public.activities
+            FROM public.activities AS a
             WHERE id = %s AND owner_id = %s
+              AND {CURRENT_SYLLABUS_RESULTS}
         """
         try:
             with get_db_connection(self._database_url) as conn:
@@ -676,9 +684,10 @@ class PostgresExtractionRepository:
 
         params.extend([activity_id, owner_id])
         query = f"""
-            UPDATE public.activities
+            UPDATE public.activities AS a
             SET {", ".join(set_clauses)}
             WHERE id = %s AND owner_id = %s
+              AND {CURRENT_SYLLABUS_RESULTS}
             RETURNING {_ACTIVITY_COLUMNS}
         """
 

@@ -137,6 +137,8 @@ class SyllabusStatusResponse(BaseModel):
     document: DocumentResponse | None
     execution: ExecutionResponse | None
     active_execution: ExecutionResponse | None
+    selection_required: bool = False
+    completed_execution_id: UUID | None = None
 
 
 class ActivityResponse(BaseModel):

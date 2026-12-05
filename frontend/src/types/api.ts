@@ -59,6 +59,8 @@ export interface CourseSyllabusStatus {
   document: SyllabusDocument | null;
   execution: ExtractionExecution | null;
   active_execution: ExtractionExecution | null;
+  selection_required: boolean;
+  completed_execution_id: string | null;
 }
 
 export type ExecutionStatus = "pending" | "running" | "completed" | "failed";

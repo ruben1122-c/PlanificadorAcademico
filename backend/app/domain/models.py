@@ -94,6 +94,8 @@ class SyllabusStatus:
     document: SyllabusDocument | None
     execution: ExtractionExecution | None
     active_execution: ExtractionExecution | None
+    selection_required: bool = False
+    completed_execution_id: UUID | None = None
 
 
 @dataclass(frozen=True)

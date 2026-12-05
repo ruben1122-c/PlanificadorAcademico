@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   ExecutionStatus,
   ExtractionExecution,
   SyllabusDocument,
@@ -13,93 +13,107 @@ const EXECUTION_STATUS_LABELS: Record<ExecutionStatus, string> = {
 };
 
 interface SyllabusDocumentsListProps {
+  document: SyllabusDocument | null;
+  statusLoaded: boolean;
+  selectionRequired: boolean;
   documents: SyllabusDocument[];
   documentsLoaded: boolean;
   documentsError: string | null;
-  selectedDocId: string | null;
-  selectedExecution: ExtractionExecution | null;
+  completedExecutionId: string | null;
   execution: ExtractionExecution | null;
   canStartOperation: boolean;
-  onSelectDocument: (documentId: string) => void;
+  onActivateDocument: (documentId: string) => void;
   onStartExtraction: (documentId: string) => void;
 }
 
+function DocumentDetails({ document }: { document: SyllabusDocument }) {
+  return (
+    <div>
+      <strong>{document.filename}</strong>{" "}
+      <span className="course-card-meta">
+        ({(document.file_size / 1024).toFixed(1)} KB)
+      </span>
+    </div>
+  );
+}
+
 export function SyllabusDocumentsList({
+  document,
+  statusLoaded,
+  selectionRequired,
   documents,
   documentsLoaded,
   documentsError,
-  selectedDocId,
-  selectedExecution,
+  completedExecutionId,
   execution,
   canStartOperation,
-  onSelectDocument,
+  onActivateDocument,
   onStartExtraction,
 }: SyllabusDocumentsListProps) {
   return (
     <>
-      <h3 className="section-title">Documentos del curso</h3>
-      {!documentsLoaded && !documentsError && (
-        <div className="loading-state" role="status">
-          Cargando documentos...
-        </div>
-      )}
-
-      {documentsError && (
-        <p role="alert" className="alert alert--error">
-          {documentsError}
-        </p>
-      )}
-
-      {documentsLoaded && documents.length === 0 && (
+      <h3 className="section-title">Sílabo activo</h3>
+      {statusLoaded && !document && !selectionRequired && (
         <div className="empty-state">
-          <p className="empty-state-title">Sin sílabos cargados</p>
+          <p className="empty-state-title">Sin sílabo cargado</p>
           <p className="empty-state-text empty-state-text--compact">
-            Sube un archivo PDF para comenzar la extracción de actividades.
+            Sube un PDF para comenzar la extracción de actividades.
           </p>
         </div>
       )}
 
-      {documents.length > 0 && (
-        <ul className="item-list">
-          {documents.map((doc) => {
-            const isSelected = selectedDocId === doc.id;
-            return (
-              <li
-                key={doc.id}
-                className={`doc-row${isSelected ? " is-selected" : ""}`}
-              >
-                <div>
-                  <strong>{doc.filename}</strong>{" "}
-                  <span className="course-card-meta">
-                    ({(doc.file_size / 1024).toFixed(1)} KB)
-                  </span>
-                </div>
-                <div className="btn-row">
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${
-                      isSelected ? "btn-navy" : "btn-secondary"
-                    }`}
-                    onClick={() => onSelectDocument(doc.id)}
-                  >
-                    Ver actividades
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={!canStartOperation}
-                    onClick={() => onStartExtraction(doc.id)}
-                  >
-                    {selectedExecution?.document_id === doc.id &&
-                    selectedExecution.status === "failed"
-                      ? "Reintentar análisis"
-                      : "Extraer con IA"}
-                  </button>
-                </div>
+      {selectionRequired && (
+        <>
+          <p>Elige el PDF que corresponde a este curso o sube uno nuevo.</p>
+          {!documentsLoaded && !documentsError && (
+            <div className="loading-state" role="status">Cargando documentos…</div>
+          )}
+          {documentsError && (
+            <p role="alert" className="alert alert--error">{documentsError}</p>
+          )}
+          <ul className="item-list">
+            {documents.map((candidate) => (
+              <li className="doc-row" key={candidate.id}>
+                <DocumentDetails document={candidate} />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={!canStartOperation}
+                  onClick={() => onActivateDocument(candidate.id)}
+                >
+                  Dejar como sílabo activo
+                </button>
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {document && (
+        <div className="doc-row is-selected">
+          <DocumentDetails document={document} />
+          <div className="btn-row">
+            {completedExecutionId && (
+              <button
+                type="button"
+                className="btn btn-navy btn-sm"
+                onClick={() => window.document.getElementById("actividades-del-silabo")?.scrollIntoView()}
+              >
+                Ver actividades
+              </button>
+            )}
+            {(!completedExecutionId || execution?.status === "failed") && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!canStartOperation}
+                onClick={() => onStartExtraction(document.id)}
+              >
+                {execution?.status === "failed" ? "Reintentar análisis" : "Extraer con IA"}
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       {execution && (
@@ -115,13 +129,6 @@ export function SyllabusDocumentsList({
         >
           <strong>Estado de extracción:</strong>{" "}
           {EXECUTION_STATUS_LABELS[execution.status]}
-          {execution.document_id !== selectedDocId && (
-            <span>
-              {" · "}
-              {documents.find((item) => item.id === execution.document_id)
-                ?.filename ?? "Otro documento del curso"}
-            </span>
-          )}
           <ExecutionStage execution={execution} />
           {execution.total_pages !== null && (
             <span>
