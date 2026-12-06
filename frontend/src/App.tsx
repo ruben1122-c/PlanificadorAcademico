@@ -394,7 +394,7 @@ export function App() {
                 })}
               </nav>
 
-              <div className="active-course-bar">
+              {activeTab === "syllabus" && <div className="active-course-bar">
                 <label
                   htmlFor="active-course-switcher"
                   className="active-course-label"
@@ -420,7 +420,7 @@ export function App() {
                     {coursesLoading ? "Cargando..." : "Sin cursos"}
                   </span>
                 )}
-              </div>
+              </div>}
             </div>
           </div>
 

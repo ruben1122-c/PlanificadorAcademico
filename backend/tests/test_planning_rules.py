@@ -12,6 +12,28 @@ from app.domain.planning_rules import (
 
 
 class PlanningRulesTest(unittest.TestCase):
+    def test_prefers_busy_nearby_days_to_empty_months_earlier(self):
+        start = datetime(2026, 8, 1, 14, tzinfo=timezone.utc)
+        due = datetime(2026, 12, 10, 20, tzinfo=timezone.utc)
+        slots = [StudyWindow(start, start + timedelta(hours=3))]
+        slots += [StudyWindow(due - timedelta(days=i, hours=4), due - timedelta(days=i, hours=1)) for i in (1, 2, 3)]
+        activities = [PlanningActivity(uuid4(), due, 120, "Examen", "exam") for _ in range(3)]
+        blocks, pending = allocate_study_time(activities, slots, StudyWindow(start, due))
+        self.assertFalse(pending)
+        self.assertTrue(all(block.window.start >= due - timedelta(days=7) for block in blocks))
+        self.assertEqual(len({block.window.start.date() for block in blocks}), 3)
+
+    def test_expands_earlier_when_nearby_slots_are_insufficient(self):
+        start = datetime(2026, 8, 1, 14, tzinfo=timezone.utc)
+        due = datetime(2026, 12, 10, 20, tzinfo=timezone.utc)
+        slots = [StudyWindow(start, start + timedelta(hours=1)),
+                 StudyWindow(due - timedelta(days=1, hours=1), due - timedelta(days=1))]
+        activity = PlanningActivity(uuid4(), due, 120, "Proyecto", "project")
+        blocks, pending = allocate_study_time([activity], slots, StudyWindow(start, due))
+        self.assertFalse(pending)
+        self.assertEqual(len(blocks), 2)
+        self.assertEqual(blocks[0].window.start, start)
+
     def test_distributes_project_over_days_near_deadline(self):
         start = datetime(2026, 9, 1, 12, tzinfo=timezone.utc)
         slots = [StudyWindow(start + timedelta(days=i), start + timedelta(days=i, hours=3)) for i in range(10)]

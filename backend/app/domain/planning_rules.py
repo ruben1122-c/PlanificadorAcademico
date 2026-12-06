@@ -1,11 +1,11 @@
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
 STUDY_TIMEZONE = timezone(timedelta(hours=-5), "America/Lima")
 
 
-def study_day(value: datetime):
+def study_day(value: datetime) -> date:
     return value.astimezone(STUDY_TIMEZONE).date()
 
 
@@ -150,14 +150,16 @@ def allocate_study_time(
             cursor = end
     windows.sort(key=lambda item: item.start)
     remaining = {activity.activity_id: activity.estimated_minutes for activity in activities}
-    daily_total: dict[object, float] = {}
-    activity_days: dict[tuple[UUID, object], float] = {}
+    daily_total: dict[date, float] = {}
+    activity_days: dict[tuple[UUID, date], float] = {}
     blocks: list[StudyBlock] = []
     ordered = sorted(activities, key=lambda item: (item.due_at, str(item.activity_id)))
 
     # Preferences are soft: if necessary, a second pass can use more time per day.
     for daily_limit, activity_limit in ((180, 60), (None, None)):
         for activity in ordered:
+            preferred_days = max(7, min(28, ((activity.estimated_minutes + 59) // 60) * 2))
+            due_day = study_day(activity.due_at)
             while remaining[activity.activity_id] > 0:
                 choices = []
                 for index in range(len(windows) - 1, -1, -1):
@@ -171,11 +173,13 @@ def allocate_study_time(
                     minutes = min(remaining[activity.activity_id], 60, allowed_day, allowed_activity,
                                   int((end - window.start).total_seconds() // 60))
                     if minutes > 0:
-                        choices.append((daily_total.get(day, 0), activity_days.get((activity.activity_id, day), 0),
+                        days_before = max(0, (due_day - day).days)
+                        band = 0 if days_before < preferred_days else 1 + (days_before - preferred_days) // 7
+                        choices.append((band, daily_total.get(day, 0), activity_days.get((activity.activity_id, day), 0),
                                         -end.timestamp(), index, end, day, int(minutes)))
                 if not choices:
                     break
-                _, _, _, index, end, day, minutes = min(choices)
+                _, _, _, _, index, end, day, minutes = min(choices)
                 window = windows.pop(index)
                 start = end - timedelta(minutes=minutes)
                 if window.start < start:
