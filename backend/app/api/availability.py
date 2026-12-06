@@ -1,11 +1,21 @@
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import get_current_user, get_planning_service
-from app.api.schemas import AvailabilityPutRequest, AvailabilityUpdateRequest, AvailabilityWindowResponse
+from app.api.schemas import AvailabilityPutRequest, AvailabilityRemoveRequest, AvailabilityUpdateRequest, AvailabilityWindowResponse
 from app.application.planning_service import PlanningService
 from app.domain.models import AuthenticatedUser
 
 router = APIRouter(prefix="/availability", tags=["availability"])
+
+
+@router.post("/remove", response_model=list[AvailabilityWindowResponse])
+def remove_availability(
+    payload: AvailabilityRemoveRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    planning_service: PlanningService = Depends(get_planning_service),
+) -> list[AvailabilityWindowResponse]:
+    windows = planning_service.remove_availability(current_user.id, payload.ids)
+    return [AvailabilityWindowResponse.model_validate(item) for item in windows]
 
 
 @router.get("", response_model=list[AvailabilityWindowResponse])

@@ -17,6 +17,28 @@ from app.main import app
 
 
 class CourseAccessTest(unittest.TestCase):
+    def test_remove_availability_uses_authenticated_owner_and_rejects_empty_selection(self):
+        user = AuthenticatedUser(uuid4(), "student@example.com")
+        service = MagicMock()
+        service.remove_availability.return_value = []
+
+        class Auth:
+            def get_current_user(self, token):
+                return user
+
+        app.dependency_overrides[get_auth_service] = Auth
+        app.dependency_overrides[get_planning_service] = lambda: service
+        self.addCleanup(app.dependency_overrides.clear)
+        ids = [uuid4(), uuid4()]
+        with TestClient(app) as client:
+            headers = {"Authorization": "Bearer test-token"}
+            response = client.post("/api/v1/availability/remove", headers=headers,
+                                   json={"ids": [str(item) for item in ids]})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(client.post("/api/v1/availability/remove", headers=headers,
+                                         json={"ids": []}).status_code, 422)
+        service.remove_availability.assert_called_once_with(user.id, ids)
+
     def test_global_planning_routes_use_authenticated_owner(self):
         user = AuthenticatedUser(uuid4(), "student@example.com")
         now = datetime.now(timezone.utc)

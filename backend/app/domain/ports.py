@@ -256,6 +256,9 @@ class PlanningRepository(Protocol):
     ) -> list[AvailabilityWindow]:
         """Insert a batch of windows and optionally remove one existing window."""
 
+    def remove_availability_for_owner(self, owner_id: UUID, ids: list[UUID]) -> list[AvailabilityWindow]:
+        """Remove all selected windows atomically for this owner."""
+
     def list_completed_blocks(self, owner_id: UUID, course_id: UUID) -> list[PlanBlock]:
         """Read completed blocks across this course's plans."""
 

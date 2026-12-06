@@ -21,6 +21,14 @@ from app.worker import DurableWorker
 
 
 class CoursePlanningAndWorkerTest(unittest.TestCase):
+    def test_remove_availability_rejects_duplicate_ids_before_repository(self):
+        repo = MagicMock()
+        service = PlanningService(repo, MagicMock(), MagicMock(), "test")
+        item = uuid4()
+        with self.assertRaises(ValidationError):
+            service.remove_availability(uuid4(), [item, item])
+        repo.remove_availability_for_owner.assert_not_called()
+
     def test_global_replanning_uses_all_courses_and_completed_progress(self):
         owner_id, execution_id = uuid4(), uuid4()
         first_id, second_id = uuid4(), uuid4()

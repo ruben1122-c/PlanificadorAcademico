@@ -211,6 +211,21 @@ class PostgresPlanningRepository:
         except psycopg.Error as exc:
             raise ExternalServiceError("No se pudieron guardar tus horarios.") from exc
 
+    def remove_availability_for_owner(self, owner_id: UUID, ids: list[UUID]) -> list[AvailabilityWindow]:
+        try:
+            with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
+                cur.execute(_LOCK_AVAILABILITY, (str(owner_id),))
+                cur.execute(
+                    "DELETE FROM public.availability_windows WHERE owner_id = %s AND id = ANY(%s::uuid[])",
+                    (owner_id, ids),
+                )
+                if cur.rowcount != len(ids):
+                    raise ValidationError("Algún horario ya cambió. Actualiza la disponibilidad y vuelve a seleccionar; no se quitó ninguno.")
+                cur.execute(_AVAILABILITY_FOR_OWNER, (owner_id,))
+                return [self._row_to_availability(row) for row in cur.fetchall()]
+        except psycopg.Error as exc:
+            raise ExternalServiceError("No se pudieron quitar los horarios.") from exc
+
     def list_availability_for_owner(
         self, owner_id: UUID
     ) -> list[AvailabilityWindow]:

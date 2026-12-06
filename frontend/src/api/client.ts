@@ -264,6 +264,10 @@ export function getAvailability(token: string, signal?: AbortSignal): Promise<Av
   return apiRequest<AvailabilityWindow[]>("/availability", { token, signal });
 }
 
+export function removeAvailability(token: string, ids: string[]): Promise<AvailabilityWindow[]> {
+  return apiRequest<AvailabilityWindow[]>("/availability/remove", { method: "POST", token, body: { ids } });
+}
+
 export function updateAvailability(
   token: string,
   intervals: AvailabilityIntervalPayload[],

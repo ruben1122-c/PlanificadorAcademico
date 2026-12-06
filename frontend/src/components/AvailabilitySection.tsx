@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { getAvailability, updateAvailability } from "../api/client";
+import { getAvailability, removeAvailability, updateAvailability } from "../api/client";
 import type { AvailabilityIntervalPayload, AvailabilityWindow } from "../types/api";
 import {
   clockMinutes, clockValue, formatDuration, localDateFromValue, localDateValue, localDayFormat,
   localTimeFormat, shiftLocalDay, weekStart,
 } from "../utils/studyDates";
 import { StudyTimePicker } from "./StudyTimePicker";
+import { AvailabilityCalendar } from "./AvailabilityCalendar";
 import { StudyWeek } from "./StudyWeek";
 import type { StudyRequirement } from "../hooks/useStudyRequirements";
 import "./StudyWorkflow.css";
@@ -303,6 +304,22 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
     await save([], window.id, "Horario eliminado.");
   }
 
+  async function handleRemoveMany(ids: string[]): Promise<boolean> {
+    setSaving(true);
+    setError(null);
+    setMessage(null);
+    try {
+      onAvailabilityChange(await removeAvailability(token, ids));
+      setMessage(`${ids.length} ${ids.length === 1 ? "horario eliminado" : "horarios eliminados"}. Recalcula el cronograma para actualizarlo.`);
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron quitar los horarios.");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const sorted = [...(windows ?? [])].sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
   const totalMinutes = sorted.reduce((sum, window) =>
     sum + (Date.parse(window.end_at) - Date.parse(window.start_at)) / 60_000, 0);
@@ -536,6 +553,12 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
               <p><strong>Disponibilidad total guardada: {formatDuration(totalMinutes)}</strong></p>
               <p>{sorted.length} {sorted.length === 1 ? "franja" : "franjas"} en {savedDates} {savedDates === 1 ? "fecha" : "fechas de inicio"} · del {firstStart.toLocaleDateString("es-PE")} al {lastEnd.toLocaleDateString("es-PE")}.</p>
               <p>Son horas disponibles para todos tus cursos, no necesariamente horas asignadas al cronograma.</p>
+              <details className="availability-saved-list">
+                <summary>Ver y seleccionar horarios guardados ({sorted.length})</summary>
+                <AvailabilityCalendar windows={sorted} busy={saving || editingId !== null} onRemove={handleRemoveMany} />
+                {error && <p className="alert alert--error" role="alert">{error}</p>}
+                {message && <p className="alert alert--success" role="status">{message}</p>}
+              </details>
             </div>}
           </div>
         <details className="study-grid-disclosure">

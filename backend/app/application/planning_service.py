@@ -74,6 +74,11 @@ class PlanningService:
         """Return all saved availability windows for owner_id."""
         return self._planning_repository.list_availability_for_owner(owner_id)
 
+    def remove_availability(self, owner_id: UUID, ids: list[UUID]) -> list[AvailabilityWindow]:
+        if not ids or len(ids) != len(set(ids)):
+            raise ValidationError("Selecciona horarios distintos para quitar.")
+        return self._planning_repository.remove_availability_for_owner(owner_id, ids)
+
     def start_planning_run(
         self,
         owner_id: UUID,

@@ -48,6 +48,19 @@
 .availability-workflow .study-date-jump { margin-bottom: 1rem; }
 .availability-workflow .study-date-jump summary { cursor: pointer; font-weight: 600; }
 .availability-workflow .study-list-title { margin-top: 1rem; }
+.availability-saved-list { margin-top: 0.75rem; }
+.availability-saved-list summary { cursor: pointer; font-weight: 600; }
+.availability-calendar { margin-top: 1rem; }
+.availability-month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.25rem; margin-bottom: 0.75rem; }
+.availability-calendar-weekday { text-align: center; font-size: 0.75rem; }
+.availability-calendar-day { min-width: 0; min-height: 2.75rem; display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: white; color: var(--bg-navy); cursor: pointer; }
+.availability-calendar-day[aria-pressed="true"] { background: var(--bg-navy); color: white; }
+.availability-calendar-day:disabled { opacity: 0.45; cursor: default; }
+.availability-calendar-day span { font-size: 0.7rem; }
+.availability-calendar-slots { display: grid; gap: 0.5rem; margin: 1rem 0; }
+.availability-calendar-slots label { display: flex; gap: 0.5rem; align-items: center; }
+.availability-remove-confirm { margin-top: 1rem; padding: 1rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: white; }
+.availability-remove-confirm ul { max-height: 16rem; overflow-y: auto; padding-left: 1.25rem; }
 .availability-workflow .study-end-hint { margin: 0; color: var(--bg-teal); font-weight: 600; }
 .availability-workflow .study-duration-buttons button { min-height: 2.75rem; }
 .availability-workflow .study-duration-buttons button[aria-pressed="true"] {
