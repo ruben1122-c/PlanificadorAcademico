@@ -1,9 +1,12 @@
 import { useRef, useState } from "react";
 import type { AppTab } from "../workspaceRoutes";
 import type { Course } from "../types/api";
+import { CourseSyllabusSummary } from "./CourseSyllabusSummary";
 
 interface CoursesSectionProps {
   courses: Course[];
+  token: string;
+  visible: boolean;
   activeCourse: Course | null;
   loading: boolean;
   error: string | null;
@@ -11,10 +14,13 @@ interface CoursesSectionProps {
   onSelectCourse: (courseId: string) => void;
   onDeleteCourse: (courseId: string) => Promise<void>;
   onNavigate: (tab: AppTab) => void;
+  onOpenCourse: (courseId: string, tab: "syllabus" | "schedule") => void;
 }
 
 export function CoursesSection({
   courses,
+  token,
+  visible,
   activeCourse,
   loading,
   error,
@@ -22,12 +28,14 @@ export function CoursesSection({
   onSelectCourse,
   onDeleteCourse,
   onNavigate,
+  onOpenCourse,
 }: CoursesSectionProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [courseToDelete, setCourseToDelete] = useState<Course | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
 
   async function confirmDelete() {
     if (!courseToDelete || deleting) return;
@@ -58,7 +66,7 @@ export function CoursesSection({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={onRefresh}
+              onClick={() => { onRefresh(); setRefreshVersion((value) => value + 1); }}
               disabled={loading}
             >
               {loading ? "Actualizando..." : "Actualizar"}
@@ -127,6 +135,9 @@ export function CoursesSection({
                         : ""}
                     </p>
                   </div>
+
+                  <CourseSyllabusSummary token={token} courseId={course.id} visible={visible}
+                    refreshVersion={refreshVersion} onOpen={(tab) => onOpenCourse(course.id, tab)} />
 
                   <div className="btn-row">
                     <button

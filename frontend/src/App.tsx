@@ -449,6 +449,8 @@ export function App() {
               hidden={activeTab !== "courses"}
             >
               <CoursesSection
+                token={token}
+                visible={activeTab === "courses"}
                 onDeleteCourse={handleDeleteCourse}
                 courses={courses}
                 activeCourse={activeCourse}
@@ -460,6 +462,10 @@ export function App() {
                   navigate({ tab: "syllabus", courseId: id, documentId: null });
                 }}
                 onNavigate={setActiveTab}
+                onOpenCourse={(id, tab) => {
+                  setPreferredCourseId(id);
+                  navigate({ tab, courseId: id, documentId: null });
+                }}
               />
             </section>
 

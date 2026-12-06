@@ -727,6 +727,21 @@ textarea {
   color: var(--text-secondary);
 }
 
+.course-summary {
+  display: grid;
+  justify-items: start;
+  gap: 0.4rem;
+  padding: 0.7rem;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.course-summary strong { color: var(--bg-navy); }
+.course-summary--ready { background: var(--bg-teal-soft); }
+.course-summary button { margin-top: 0.15rem; }
+
 /* Lists & Activity Cards */
 .item-list {
   list-style: none;
