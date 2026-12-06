@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.activities import router as activities_router
+from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
 from app.api.availability import router as availability_router
 from app.api.browser_session import get_allowed_origins
@@ -72,5 +73,6 @@ app.include_router(courses_router, prefix="/api/v1")
 app.include_router(documents_router, prefix="/api/v1")
 app.include_router(executions_router, prefix="/api/v1")
 app.include_router(activities_router, prefix="/api/v1")
+app.include_router(admin_router, prefix="/api/v1")
 app.include_router(availability_router, prefix="/api/v1")
 app.include_router(planning_router, prefix="/api/v1")

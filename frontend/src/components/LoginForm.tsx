@@ -358,10 +358,10 @@ export function LoginForm({
                   <MailIcon />
                 </span>
                 <div>
-                  <strong>Revisa tu correo para confirmar tu cuenta</strong>
+                  <strong>Solicitud de registro enviada</strong>
                   <p>
-                    Si la solicitud es válida, recibirás un enlace de confirmación.
-                    Después podrás iniciar sesión.
+                    Si la solicitud es válida, revisa tu correo para confirmar la cuenta.
+                    Un administrador deberá aprobarla antes de que puedas acceder.
                   </p>
                 </div>
               </div>
@@ -459,7 +459,7 @@ export function LoginForm({
                     <MailIcon />
                   </span>
                   <span>
-                    Recibirás un enlace de confirmación en tu correo antes de iniciar sesión.
+                    Confirma tu correo si recibes un enlace; un administrador debe aprobar tu solicitud.
                   </span>
                 </div>
               )}

@@ -7,7 +7,7 @@ from uuid import uuid4
 import httpx
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_auth_service, get_course_service, get_planning_service
+from app.api.dependencies import get_access_repository, get_auth_service, get_course_service, get_planning_service
 from app.application.auth_service import AuthService
 from app.application.course_service import CourseService
 from app.application.planning_service import PlanningService
@@ -17,6 +17,12 @@ from app.main import app
 
 
 class CourseAccessTest(unittest.TestCase):
+    def setUp(self):
+        repository = MagicMock()
+        repository.get.return_value = {"status": "approved", "role": "student"}
+        app.dependency_overrides[get_access_repository] = lambda: repository
+        self.addCleanup(app.dependency_overrides.clear)
+
     def test_remove_availability_uses_authenticated_owner_and_rejects_empty_selection(self):
         user = AuthenticatedUser(uuid4(), "student@example.com")
         service = MagicMock()

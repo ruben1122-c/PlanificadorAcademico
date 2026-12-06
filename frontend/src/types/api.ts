@@ -5,6 +5,7 @@ export interface HealthResponse {
 export interface User {
   id: string;
   email: string;
+  role: "student" | "admin";
 }
 
 export interface LoginResponse {

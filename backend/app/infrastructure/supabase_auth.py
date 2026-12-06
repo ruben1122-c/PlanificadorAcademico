@@ -34,7 +34,8 @@ class SupabaseAuthGateway:
             user_id = UUID(str(raw_id))
         except ValueError as exc:
             raise ExternalServiceError("ID de usuario inválido en Supabase Auth.") from exc
-        return AuthenticatedUser(id=user_id, email=str(raw_email))
+        return AuthenticatedUser(id=user_id, email=str(raw_email),
+                                 email_confirmed=bool(payload.get("email_confirmed_at")))
 
     @staticmethod
     def _error_code(response: httpx.Response) -> str | None:

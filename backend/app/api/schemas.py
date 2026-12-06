@@ -26,6 +26,7 @@ class UserResponse(BaseModel):
 
     id: UUID
     email: str
+    role: Literal["student", "admin"] = "student"
 
 
 class LoginResponse(BaseModel):

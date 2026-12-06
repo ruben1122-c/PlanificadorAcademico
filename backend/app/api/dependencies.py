@@ -1,4 +1,4 @@
-from fastapi import Depends, Request
+from fastapi import Depends, Request, HTTPException
 from app.api.browser_session import SESSION_COOKIE, require_browser_origin
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -18,6 +18,7 @@ from app.infrastructure.config import (
     get_worker_config,
 )
 from app.infrastructure.course_repository import PostgresCourseRepository
+from app.infrastructure.access_repository import PostgresAccessRepository
 from app.infrastructure.document_repository import PostgresDocumentRepository
 from app.infrastructure.extraction_repository import PostgresExtractionRepository
 from app.infrastructure.groq_principal import GroqPrincipal
@@ -29,6 +30,23 @@ from app.infrastructure.supabase_storage import SupabaseStorageGateway
 from app.infrastructure.syllabus_extraction_graph import SyllabusExtractionPipeline
 
 _bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_access_repository() -> PostgresAccessRepository:
+    return PostgresAccessRepository(get_database_url())
+
+
+def require_approved(user: AuthenticatedUser, repository: PostgresAccessRepository) -> str:
+    access = repository.get(user.id)
+    if not access or access["status"] != "approved":
+        if access and access["status"] == "rejected":
+            message = "Tu solicitud fue rechazada. Contacta al administrador."
+        elif user.email_confirmed:
+            message = "Tu correo está confirmado. Tu cuenta está pendiente de aprobación por un administrador."
+        else:
+            message = "Tu cuenta está pendiente de aprobación por un administrador."
+        raise HTTPException(status_code=403, detail=message)
+    return access["role"]
 
 
 def get_auth_service() -> AuthService:
@@ -132,5 +150,8 @@ def require_bearer_token(
 def get_current_user(
     token: str = Depends(require_bearer_token),
     auth_service: AuthService = Depends(get_auth_service),
+    access_repository: PostgresAccessRepository = Depends(get_access_repository),
 ) -> AuthenticatedUser:
-    return auth_service.get_current_user(token)
+    user = auth_service.get_current_user(token)
+    require_approved(user, access_repository)
+    return user

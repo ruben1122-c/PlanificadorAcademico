@@ -7,7 +7,8 @@ from app.api.browser_session import (
     SESSION_COOKIE, SESSION_PATH, get_allowed_origins, require_browser_origin, secure_session_cookie,
 )
 
-from app.api.dependencies import get_auth_service, get_current_user
+from app.api.dependencies import get_access_repository, get_auth_service, get_current_user, require_approved
+from app.infrastructure.access_repository import PostgresAccessRepository
 from app.api.schemas import LoginRequest, LoginResponse, RegistrationRequest, UserResponse
 from app.application.auth_service import AuthService
 from app.domain.models import AuthenticatedUser
@@ -22,9 +23,11 @@ def login(
     payload: LoginRequest,
     response: Response,
     auth_service: AuthService = Depends(get_auth_service),
+    access_repository: PostgresAccessRepository = Depends(get_access_repository),
 ) -> LoginResponse:
     """Authenticate a user via Supabase Auth and return session tokens."""
     session = auth_service.login(email=payload.email, password=payload.password)
+    require_approved(session.user, access_repository)
     response.headers["Cache-Control"] = "no-store"
     return LoginResponse.model_validate(session)
 
@@ -47,10 +50,11 @@ def register(
 def read_current_user(
     response: Response,
     current_user: AuthenticatedUser = Depends(get_current_user),
+    access_repository: PostgresAccessRepository = Depends(get_access_repository),
 ) -> UserResponse:
     """Return the authenticated user verified against Supabase Auth."""
     response.headers["Cache-Control"] = "no-store"
-    return UserResponse.model_validate(current_user)
+    return UserResponse(id=current_user.id, email=current_user.email, role=require_approved(current_user, access_repository))
 
 
 @router.post("/session", response_model=UserResponse)
@@ -59,16 +63,18 @@ def start_browser_session(
     request: Request,
     response: Response,
     auth_service: AuthService = Depends(get_auth_service),
+    access_repository: PostgresAccessRepository = Depends(get_access_repository),
 ) -> UserResponse:
     require_browser_origin(request)
     session = auth_service.login(email=payload.email, password=payload.password)
+    role = require_approved(session.user, access_repository)
     response.headers["Cache-Control"] = "no-store"
     response.set_cookie(
         SESSION_COOKIE, session.access_token,
         max_age=session.expires_in, path=SESSION_PATH, httponly=True,
         secure=secure_session_cookie(request), samesite="lax",
     )
-    return UserResponse.model_validate(session.user)
+    return UserResponse(id=session.user.id, email=session.user.email, role=role)
 
 
 @router.delete("/session", status_code=204)

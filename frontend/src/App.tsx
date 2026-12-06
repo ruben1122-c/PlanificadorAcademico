@@ -10,6 +10,7 @@ import {
   logout,
 } from "./api/client";
 import { AvailabilitySection } from "./components/AvailabilitySection";
+import { AdminRequests } from "./components/AdminRequests";
 import { CoursesSection } from "./components/CoursesSection";
 import { LoginForm } from "./components/LoginForm";
 import { NewCourseSection } from "./components/NewCourseSection";
@@ -403,6 +404,7 @@ export function App() {
           </div>
 
           <main className="app-main" id="contenido" tabIndex={-1}>
+            {user.role === "admin" && activeTab === "courses" && <AdminRequests token={token} />}
             {(unavailableCourse || activeTab === "not-found") && (
               <div className="card empty-state">
                 <h2 className="card-title">{unavailableCourse ? "Curso no disponible" : "Página no disponible"}</h2>

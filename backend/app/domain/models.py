@@ -10,6 +10,7 @@ class AuthenticatedUser:
 
     id: UUID
     email: str
+    email_confirmed: bool = False
 
 
 @dataclass(frozen=True)
