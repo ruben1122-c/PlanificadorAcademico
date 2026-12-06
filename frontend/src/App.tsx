@@ -16,6 +16,7 @@ import { NewCourseSection } from "./components/NewCourseSection";
 import { PlanningSection } from "./components/PlanningSection";
 import { SyllabusSection } from "./components/SyllabusSection";
 import { useSuggestedStudyPeriod } from "./hooks/useSuggestedStudyPeriod";
+import { useStudyRequirements } from "./hooks/useStudyRequirements";
 import type { AvailabilityWindow, Course, LoginResponse, User } from "./types/api";
 import {
   coursesLocation, isCourseTab, loginLocation, readWorkspaceLocation,
@@ -175,6 +176,7 @@ export function App() {
   const suggestedPeriod = useSuggestedStudyPeriod(
     token, activeCourse?.id ?? null, activeTab === "availability" || activeTab === "schedule",
   );
+  const studyRequirements = useStudyRequirements(token, courses, activeTab === "availability");
   const unavailableCourse = courseScoped && coursesVerified && !activeCourse;
   const routeNeedsCourseLoad = courseScoped && !coursesVerified;
 
@@ -506,6 +508,7 @@ export function App() {
                 token={token}
                 windows={savedAvailability}
                 suggestedPeriod={suggestedPeriod}
+                studyRequirements={studyRequirements}
                 onAvailabilityChange={handleAvailabilityChange}
                 onGoToSchedule={activeCourse ? () => setActiveTab("schedule") : undefined}
               />

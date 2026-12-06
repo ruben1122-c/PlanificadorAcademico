@@ -8,6 +8,7 @@ import {
 import { StudyTimePicker } from "./StudyTimePicker";
 import { StudyWeek } from "./StudyWeek";
 import type { SuggestedStudyPeriod } from "../hooks/useSuggestedStudyPeriod";
+import type { StudyRequirement } from "../hooks/useStudyRequirements";
 import "./StudyWorkflow.css";
 
 interface AvailabilitySectionProps {
@@ -16,6 +17,7 @@ interface AvailabilitySectionProps {
   onAvailabilityChange: (windows: AvailabilityWindow[]) => void;
   onGoToSchedule?: () => void;
   suggestedPeriod: { suggestion: SuggestedStudyPeriod | null; loading: boolean; error: string | null };
+  studyRequirements: { requirements: StudyRequirement[] | null; completedWindows: { start: string; end: string }[]; error: boolean; retry: () => void };
 }
 
 interface HourDraft {
@@ -108,7 +110,7 @@ function SavedHours({ windows, busy, onEdit, onRemove }: {
   );
 }
 
-export function AvailabilitySection({ token, windows, onAvailabilityChange, onGoToSchedule, suggestedPeriod }: AvailabilitySectionProps) {
+export function AvailabilitySection({ token, windows, onAvailabilityChange, onGoToSchedule, suggestedPeriod, studyRequirements }: AvailabilitySectionProps) {
   const [draft, setDraft] = useState<HourDraft>(freshDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
@@ -315,6 +317,44 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
   const endAt = draft.end ? new Date(`${draft.endDay || draft.day}T${draft.end}`) : null;
   const duration = startAt && endAt ? (endAt.getTime() - startAt.getTime()) / 60_000 : 0;
   const validDraft = Boolean(startAt && endAt && duration > 0 && (!repeat || (repeatUntil >= draft.day && repeatedDates.length > 0)));
+  const requirements = [...(studyRequirements.requirements ?? [])].sort(
+    (a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt),
+  );
+  const firstDeadline = requirements.length ? new Date(requirements[0].dueAt) : null;
+  const periodStart = firstDeadline ? shiftLocalDay(firstDeadline, -7).getTime() : 0;
+  let remainingWindows: { start: number; end: number }[] = [];
+  for (const window of sorted) {
+    const start = Math.max(Date.parse(window.start_at), periodStart);
+    const end = Date.parse(window.end_at);
+    if (end <= start) continue;
+    const previous = remainingWindows[remainingWindows.length - 1];
+    if (previous && start <= previous.end) previous.end = Math.max(previous.end, end);
+    else remainingWindows.push({ start, end });
+  }
+  for (const block of studyRequirements.completedWindows) {
+    const start = Date.parse(block.start);
+    const end = Date.parse(block.end);
+    remainingWindows = remainingWindows.flatMap((window) => {
+      if (end <= window.start || start >= window.end) return [window];
+      const pieces = [];
+      if (start > window.start) pieces.push({ start: window.start, end: start });
+      if (end < window.end) pieces.push({ start: end, end: window.end });
+      return pieces;
+    });
+  }
+  const missingRequirements = requirements.flatMap((activity) => {
+    let missing = activity.minutes * 60_000;
+    const deadline = Date.parse(activity.dueAt);
+    for (const window of remainingWindows) {
+      const available = Math.max(0, Math.min(window.end, deadline) - window.start);
+      const assigned = Math.min(missing, available);
+      window.start += assigned;
+      missing -= assigned;
+      if (missing <= 0) break;
+    }
+    return missing > 0 ? [{ ...activity, missing: Math.ceil(missing / 60_000) }] : [];
+  });
+  const missingMinutes = missingRequirements.reduce((sum, item) => sum + item.missing, 0);
   const recurrenceLabel = repeat
     ? `${WEEKDAYS.filter(({ id }) => repeatDays.includes(id)).map(({ name }) => name.toLowerCase()).join(" - ") || "Elige días"}${repeatUntil ? ` · hasta el ${new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "long" }).format(localDateFromValue(repeatUntil))}` : ""}`
     : localDayFormat.format(selectedDate);
@@ -346,6 +386,20 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
       {!windows && !loadError && <p className="loading-state" role="status">Cargando tus horarios…</p>}
 
       {windows && <>
+        <div className="study-period-check availability-suggestion" role="status">
+          {studyRequirements.error ? <div>
+            <p>No se pudo comprobar el tiempo necesario de todos tus cursos.</p>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={studyRequirements.retry}>Reintentar</button>
+          </div> : studyRequirements.requirements === null ? <p>Calculando tiempo de estudio necesario…</p>
+            : requirements.length === 0 ? <p>Confirma actividades con fecha y estimación para calcular el tiempo necesario.</p>
+              : missingMinutes > 0 ? <div>
+                <p><strong>Faltan {formatDuration(missingMinutes)} antes de las evaluaciones.</strong> Agrega o edita horarios para disponer de más tiempo.</p>
+                <p>Se consideran los horarios guardados desde el {new Date(periodStart).toLocaleDateString("es-PE")} y las actividades confirmadas con estimación.</p>
+                <details><summary>Ver actividades con tiempo pendiente</summary>
+                  <ul>{missingRequirements.map((item) => <li key={item.id}>{item.course} · {item.title}: faltan {formatDuration(item.missing)} antes del {new Date(item.dueAt).toLocaleDateString("es-PE")}</li>)}</ul>
+                </details>
+              </div> : <p>Hay tiempo suficiente para las actividades confirmadas antes de sus fechas de evaluación.</p>}
+        </div>
         {suggestedPeriod.loading && <p role="status">Consultando fechas de las evaluaciones…</p>}
         {suggestedPeriod.error && <p role="status">No se pudieron consultar las fechas sugeridas. Puedes elegir una fecha manualmente.</p>}
         {!suggestedPeriod.loading && !suggestedPeriod.error && !suggestedPeriod.suggestion &&
