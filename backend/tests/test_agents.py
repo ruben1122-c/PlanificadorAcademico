@@ -412,7 +412,7 @@ class PlannerTest(unittest.TestCase):
             self.assertEqual(model.invoke.call_count, 2)
             self.assertEqual(len(result["accepted_blocks"]), 2)
             self.assertFalse(result["pending"])
-            self.assertIn("estimated_minutes=120", model.invoke.call_args_list[0].args[0][1].content)
+            self.assertIn("estimated_minutes=60", model.invoke.call_args_list[0].args[0][1].content)
             self.assertIn("estimated_minutes=60", model.invoke.call_args_list[1].args[0][1].content)
 
     def test_week_boundary_and_expired_activity_remain_valid(self):
@@ -430,6 +430,24 @@ class PlannerTest(unittest.TestCase):
         self.assertEqual(sum((block.window.end - block.window.start).total_seconds()
                              for block in result["accepted_blocks"]), 7200)
         self.assertEqual(result["pending"], {expired.activity_id: "INSUFFICIENT_AVAILABILITY"})
+
+    def test_equal_coverage_prefers_less_concentrated_days(self):
+        start = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
+        slots = [StudyWindow(start, start + timedelta(hours=2)),
+                 StudyWindow(start + timedelta(days=1), start + timedelta(days=1, hours=2))]
+        item = PlanningActivity(uuid4(), start + timedelta(days=2), 120, "Proyecto final", "project", "IF1")
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
+            llm = groq.return_value.with_structured_output.return_value
+            llm.invoke.return_value = StudyPlanOutput(summary="", blocks=[
+                ProposedBlockSchema(activity_id=str(item.activity_id), start_at=start.isoformat(),
+                                    end_at=(start + timedelta(hours=2)).isoformat())
+            ])
+            result = StudyPlanningPipeline("test", "test").run(
+                activities=[item], availability=slots, horizon=StudyWindow(start, start + timedelta(days=2))
+            )
+            prompt = llm.invoke.call_args.args[0][1].content
+        self.assertIn("title=Proyecto final | type=project | course=IF1", prompt)
+        self.assertEqual(len({block.window.start.date() for block in result["accepted_blocks"]}), 2)
 
     def test_graph_validates_provider_blocks(self):
         start = datetime(2026, 12, 15, 14, tzinfo=timezone.utc)

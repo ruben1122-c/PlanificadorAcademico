@@ -51,7 +51,8 @@ class CoursePlanningAndWorkerTest(unittest.TestCase):
         service = PlanningService(repo, MagicMock(), pipeline, "test-model")
         service.run_planning_job(execution_id, owner_id, None, start, end, is_global=True)
         self.assertEqual(pipeline.run.call_args.kwargs["activities"], [
-            PlanningActivity(first_id, end, 90), PlanningActivity(second_id, end, 60),
+            PlanningActivity(first_id, end, 90, "Examen", "other", "IF1"),
+            PlanningActivity(second_id, end, 60, "Proyecto", "other", "IF2"),
         ])
         self.assertEqual(pipeline.run.call_args.kwargs["availability"], [
             StudyWindow(start + timedelta(minutes=30), start + timedelta(hours=4)),
@@ -162,7 +163,7 @@ class CoursePlanningAndWorkerTest(unittest.TestCase):
         service.run_planning_job(execution_id, owner_id, course_id, start, end)
 
         kwargs = pipeline.run.call_args.kwargs
-        self.assertEqual(kwargs["activities"], [PlanningActivity(partial_id, end, 30)])
+        self.assertEqual(kwargs["activities"], [PlanningActivity(partial_id, end, 30, "Parcial")])
         self.assertEqual(kwargs["availability"], [
             StudyWindow(start, start + timedelta(minutes=30)),
             StudyWindow(start + timedelta(minutes=120), end),

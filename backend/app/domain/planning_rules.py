@@ -1,6 +1,12 @@
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
+
+STUDY_TIMEZONE = timezone(timedelta(hours=-5), "America/Lima")
+
+
+def study_day(value: datetime):
+    return value.astimezone(STUDY_TIMEZONE).date()
 
 
 @dataclass(frozen=True)
@@ -23,6 +29,9 @@ class PlanningActivity:
     activity_id: UUID
     due_at: datetime
     estimated_minutes: int
+    title: str = ""
+    activity_type: str = "other"
+    course_code: str = ""
 
 
 @dataclass(frozen=True)
@@ -88,7 +97,7 @@ def validate_study_plan(
     return accepted, pending
 
 
-def allocate_study_time(
+def _allocate_earliest(
     activities: list[PlanningActivity],
     availability: list[StudyWindow],
     horizon: StudyWindow,
@@ -122,3 +131,64 @@ def allocate_study_time(
                 next_windows.append(StudyWindow(block_end, window.end))
         merged = next_windows
     return validate_study_plan(activities, normalized_availability, horizon, blocks)
+
+
+def allocate_study_time(
+    activities: list[PlanningActivity],
+    availability: list[StudyWindow],
+    horizon: StudyWindow,
+) -> tuple[list[StudyBlock], dict[UUID, str]]:
+    """Prefer short sessions across days near deadlines, relaxing limits if needed."""
+    windows: list[StudyWindow] = []
+    for window in remaining_study_windows(availability, horizon, []):
+        cursor = window.start
+        while cursor < window.end:
+            local = cursor.astimezone(STUDY_TIMEZONE)
+            midnight = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            end = min(window.end, midnight)
+            windows.append(StudyWindow(cursor, end))
+            cursor = end
+    windows.sort(key=lambda item: item.start)
+    remaining = {activity.activity_id: activity.estimated_minutes for activity in activities}
+    daily_total: dict[object, float] = {}
+    activity_days: dict[tuple[UUID, object], float] = {}
+    blocks: list[StudyBlock] = []
+    ordered = sorted(activities, key=lambda item: (item.due_at, str(item.activity_id)))
+
+    # Preferences are soft: if necessary, a second pass can use more time per day.
+    for daily_limit, activity_limit in ((180, 60), (None, None)):
+        for activity in ordered:
+            while remaining[activity.activity_id] > 0:
+                choices = []
+                for index in range(len(windows) - 1, -1, -1):
+                    window = windows[index]
+                    end = min(window.end, activity.due_at)
+                    if end <= window.start:
+                        continue
+                    day = study_day(end - timedelta(microseconds=1))
+                    allowed_day = float("inf") if daily_limit is None else daily_limit - daily_total.get(day, 0)
+                    allowed_activity = float("inf") if activity_limit is None else activity_limit - activity_days.get((activity.activity_id, day), 0)
+                    minutes = min(remaining[activity.activity_id], 60, allowed_day, allowed_activity,
+                                  int((end - window.start).total_seconds() // 60))
+                    if minutes > 0:
+                        choices.append((daily_total.get(day, 0), activity_days.get((activity.activity_id, day), 0),
+                                        -end.timestamp(), index, end, day, int(minutes)))
+                if not choices:
+                    break
+                _, _, _, index, end, day, minutes = min(choices)
+                window = windows.pop(index)
+                start = end - timedelta(minutes=minutes)
+                if window.start < start:
+                    windows.insert(index, StudyWindow(window.start, start))
+                    index += 1
+                if end < window.end:
+                    windows.insert(index, StudyWindow(end, window.end))
+                blocks.append(StudyBlock(activity.activity_id, StudyWindow(start, end)))
+                remaining[activity.activity_id] -= minutes
+                daily_total[day] = daily_total.get(day, 0) + minutes
+                activity_days[(activity.activity_id, day)] = activity_days.get((activity.activity_id, day), 0) + minutes
+
+    balanced, pending = validate_study_plan(activities, availability, horizon, blocks)
+    earliest, earliest_pending = _allocate_earliest(activities, availability, horizon)
+    duration = lambda items: sum((item.window.end - item.window.start).total_seconds() for item in items)
+    return (earliest, earliest_pending) if duration(earliest) > duration(balanced) else (balanced, pending)

@@ -12,6 +12,43 @@ from app.domain.planning_rules import (
 
 
 class PlanningRulesTest(unittest.TestCase):
+    def test_distributes_project_over_days_near_deadline(self):
+        start = datetime(2026, 9, 1, 12, tzinfo=timezone.utc)
+        slots = [StudyWindow(start + timedelta(days=i), start + timedelta(days=i, hours=3)) for i in range(10)]
+        activity = PlanningActivity(uuid4(), start + timedelta(days=10), 180, "Proyecto", "project", "IF1")
+        blocks, pending = allocate_study_time([activity], slots, StudyWindow(start, start + timedelta(days=11)))
+        self.assertFalse(pending)
+        self.assertEqual(len({item.window.start.date() for item in blocks}), 3)
+        self.assertTrue(all(item.window.start >= start + timedelta(days=7) for item in blocks))
+        self.assertTrue(all((item.window.end - item.window.start) <= timedelta(hours=1) for item in blocks))
+
+    def test_relaxes_daily_preference_when_deadline_is_urgent(self):
+        start = datetime(2026, 9, 1, 12, tzinfo=timezone.utc)
+        slot = StudyWindow(start, start + timedelta(hours=3))
+        activity = PlanningActivity(uuid4(), slot.end, 180, "Entrega", "assignment")
+        blocks, pending = allocate_study_time([activity], [slot], slot)
+        self.assertFalse(pending)
+        self.assertEqual(sum((item.window.end - item.window.start).total_seconds() for item in blocks), 3 * 3600)
+
+    def test_multiple_activities_prefer_less_busy_days(self):
+        start = datetime(2026, 9, 1, 14, tzinfo=timezone.utc)
+        slots = [StudyWindow(start + timedelta(days=i), start + timedelta(days=i, hours=2)) for i in range(3)]
+        activities = [PlanningActivity(uuid4(), start + timedelta(days=4), 60, f"Trabajo {i}", "assignment") for i in range(3)]
+        blocks, pending = allocate_study_time(activities, slots, StudyWindow(start, start + timedelta(days=5)))
+        self.assertFalse(pending)
+        self.assertEqual(len({item.window.start.date() for item in blocks}), 3)
+
+    def test_lima_day_is_used_for_evening_slots(self):
+        start = datetime(2026, 9, 2, 1, tzinfo=timezone.utc)
+        slots = [StudyWindow(start - timedelta(hours=3), start - timedelta(hours=2)),
+                 StudyWindow(start, start + timedelta(hours=1)),
+                 StudyWindow(start + timedelta(days=1), start + timedelta(days=1, hours=1))]
+        activity = PlanningActivity(uuid4(), start + timedelta(days=2), 120)
+        blocks, pending = allocate_study_time([activity], slots, StudyWindow(slots[0].start, start + timedelta(days=2)))
+        self.assertFalse(pending)
+        from app.domain.planning_rules import study_day
+        self.assertEqual(len({study_day(item.window.start) for item in blocks}), 2)
+
     def test_fallback_distributes_across_deadlines_without_overlap(self):
         start = datetime(2026, 9, 12, 16, tzinfo=timezone.utc)
         hour = timedelta(hours=1)

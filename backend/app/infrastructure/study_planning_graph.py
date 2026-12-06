@@ -14,6 +14,7 @@ from app.domain.planning_rules import (
     StudyBlock,
     StudyWindow,
     allocate_study_time,
+    study_day,
     validate_study_plan,
 )
 from app.infrastructure.chat_model import build_chat_model
@@ -22,6 +23,18 @@ from app.infrastructure.config import LLMConfig
 logger = logging.getLogger(__name__)
 PLANNER_AI_BUDGET_SECONDS = 40
 MAX_ACTIVITIES_PER_BATCH = 30
+
+
+def _distribution_score(blocks: list[StudyBlock]) -> tuple[float, float]:
+    """Prefer more assigned time, then a lower concentration across days."""
+    daily: dict[object, float] = {}
+    total = 0.0
+    for block in blocks:
+        minutes = (block.window.end - block.window.start).total_seconds() / 60
+        day = study_day(block.window.start)
+        daily[day] = daily.get(day, 0) + minutes
+        total += minutes
+    return total, -sum(value * value for value in daily.values())
 
 _PLANNER_SYSTEM_PROMPT = (
     "Eres un subagente planificador académico experto. "
@@ -34,7 +47,11 @@ _PLANNER_SYSTEM_PROMPT = (
     "3. El fin de cada bloque (end_at) debe ser anterior o igual al vencimiento (due_at) de la actividad.\n"
     "4. Los bloques no pueden solaparse entre sí.\n"
     "5. La suma de minutos asignados a cada actividad no debe superar su estimated_minutes.\n"
-    "6. Todas las fechas deben estar en formato ISO-8601 con zona horaria explícita."
+    "6. Todas las fechas deben estar en formato ISO-8601 con zona horaria explícita.\n"
+    "7. Prioriza entregas próximas; reparte el estudio en sesiones cortas y días distintos, "
+    "según el tipo y esfuerzo de cada actividad, y alterna cursos cuando sea posible. "
+    "Evita saturar un día, pero aprovecha la disponibilidad si la fecha está próxima. "
+    "No inventes etapas ni tareas."
 )
 
 
@@ -125,6 +142,7 @@ class StudyPlanningPipeline:
         for act in activities:
             activity_lines.append(
                 f"- activity_id={act.activity_id} | "
+                f"title={act.title} | type={act.activity_type} | course={act.course_code} | "
                 f"due_at={act.due_at.isoformat()} | estimated_minutes={act.estimated_minutes}"
             )
 
@@ -184,9 +202,7 @@ class StudyPlanningPipeline:
             fallback_blocks, fallback_pending = allocate_study_time(
                 state["activities"], state["availability"], state["horizon"]
             )
-            proposed_minutes = sum((block.window.end - block.window.start).total_seconds() for block in accepted_blocks)
-            fallback_minutes = sum((block.window.end - block.window.start).total_seconds() for block in fallback_blocks)
-            if fallback_minutes > proposed_minutes:
+            if _distribution_score(fallback_blocks) > _distribution_score(accepted_blocks):
                 return {
                     "accepted_blocks": fallback_blocks,
                     "pending": fallback_pending,
@@ -219,15 +235,24 @@ class StudyPlanningPipeline:
                 cursor = segment_end
 
         remaining = {activity.activity_id: activity.estimated_minutes for activity in activities}
+        reference_blocks, _ = allocate_study_time(activities, availability, horizon)
         all_blocks: list[StudyBlock] = []
         local_used = False
         ai_available = True
         started = time.monotonic()
         for week, slots in sorted(weeks.items()):
+            week_end = week + timedelta(days=7)
+            weekly_minutes: dict[UUID, float] = {}
+            for block in reference_blocks:
+                start = max(block.window.start, week)
+                end = min(block.window.end, week_end)
+                if start < end:
+                    weekly_minutes[block.activity_id] = weekly_minutes.get(block.activity_id, 0) + (end - start).total_seconds() / 60
             candidates = [
-                PlanningActivity(item.activity_id, item.due_at, remaining[item.activity_id])
+                PlanningActivity(item.activity_id, item.due_at, min(remaining[item.activity_id], int(weekly_minutes[item.activity_id])),
+                                 item.title, item.activity_type, item.course_code)
                 for item in sorted(activities, key=lambda item: (item.due_at, str(item.activity_id)))
-                if remaining[item.activity_id] > 0 and item.due_at > min(slot.start for slot in slots)
+                if remaining[item.activity_id] > 0 and weekly_minutes.get(item.activity_id, 0) >= 1
             ]
             if not candidates:
                 continue
@@ -247,9 +272,7 @@ class StudyPlanningPipeline:
 
             # Compare against a complete local allocation, including activities beyond the AI batch.
             local_blocks, _ = allocate_study_time(candidates, slots, weekly_horizon)
-            if sum((b.window.end - b.window.start).total_seconds() for b in local_blocks) > sum(
-                (b.window.end - b.window.start).total_seconds() for b in blocks
-            ):
+            if _distribution_score(local_blocks) > _distribution_score(blocks):
                 blocks = local_blocks
                 local_used = True
             all_blocks.extend(blocks)

@@ -199,6 +199,9 @@ class PlanningService:
                             activity_id=act.id,
                             due_at=act.due_at,
                             estimated_minutes=remaining,
+                            title=act.title,
+                            activity_type=getattr(act, "activity_type", "other"),
+                            course_code=getattr(act, "course_code", None) or "",
                         )
                     )
                 activities_snapshot.append(
