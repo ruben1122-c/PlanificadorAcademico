@@ -4,10 +4,10 @@ import { StudyCalendar } from "./StudyCalendar";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   getAvailability,
-  getLatestStudyPlan,
+  getLatestGlobalStudyPlan,
   getStudyPlan,
   setStudyBlockCompletion,
-  startPlanningRun,
+  startGlobalPlanningRun,
 } from "../api/client";
 import type {
   AvailabilityWindow,
@@ -18,14 +18,14 @@ import type {
 } from "../types/api";
 import { formatDuration, localDateFromValue, localDateValue, shiftLocalDay, weekStart } from "../utils/studyDates";
 import "./StudyWorkflow.css";
-import type { SuggestedStudyPeriod } from "../hooks/useSuggestedStudyPeriod";
+import type { StudyRequirement } from "../hooks/useStudyRequirements";
 
 interface PlanningSectionProps {
   token: string;
   course: Course | null;
   visible: boolean;
   availability: AvailabilityWindow[] | null;
-  suggestedPeriod: { suggestion: SuggestedStudyPeriod | null; loading: boolean; error: string | null };
+  requirements: { requirements: StudyRequirement[] | null; dates: string[]; error: boolean; retry: () => void };
   onGoToCourses: () => void;
   onGoToAvailability: () => void;
   onGoToSyllabus: () => void;
@@ -48,7 +48,7 @@ export function PlanningSection({
   course,
   visible,
   availability,
-  suggestedPeriod,
+  requirements,
   onGoToCourses,
   onGoToAvailability,
   onGoToSyllabus,
@@ -76,16 +76,24 @@ export function PlanningSection({
   const planView = useRef<HTMLDivElement>(null);
   const planEditor = useRef<HTMLFormElement>(null);
   const [savingBlock, setSavingBlock] = useState<string | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [progressError, setProgressError] = useState<{ courseId: string; message: string } | null>(null);
 
-  const courseId = course?.id ?? null;
+  const courseId = "global";
+  const deadlines = requirements.dates.map((date) => new Date(date))
+    .filter((date) => Number.isFinite(date.getTime())).sort((a, b) => a.getTime() - b.getTime());
+  const first = deadlines[0];
+  const last = deadlines[deadlines.length - 1];
+  const suggestion = first && last ? {
+    start: localDateValue(shiftLocalDay(first, -7)), first: localDateValue(first), end: localDateValue(last),
+  } : null;
   const studyPlan = courseId ? (plansByCourse[courseId] ?? null) : null;
   const defaultPeriod = studyPlan
     ? {
       start: localDateValue(new Date(studyPlan.horizon_start)),
       end: localDateValue(new Date(Date.parse(studyPlan.horizon_end) - 1)),
-  } : suggestedPeriod.suggestion
-    ? { start: suggestedPeriod.suggestion.start, end: suggestedPeriod.suggestion.end }
+  } : suggestion
+    ? { start: suggestion.start, end: suggestion.end }
     : periodForWeek(0);
   const period = (courseId && periodByCourse[courseId]) || defaultPeriod;
   const startDate = localDateFromValue(period.start);
@@ -119,7 +127,7 @@ export function PlanningSection({
   useEffect(() => {
     if (!canLoadLatest || !courseId) return;
     const controller = new AbortController();
-    void getLatestStudyPlan(token, courseId, controller.signal)
+    void getLatestGlobalStudyPlan(token, controller.signal)
       .then((plan) => {
         if (!controller.signal.aborted && plan) {
           setPlansByCourse((previous) => ({ ...previous, [courseId]: plan }));
@@ -172,7 +180,7 @@ export function PlanningSection({
     if (!courseId) return;
     try {
       if (updated.status === "completed" && updated.plan_id) {
-        const plan = await getStudyPlan(token, updated.plan_id, courseId);
+        const plan = await getStudyPlan(token, updated.plan_id);
         if (signal.aborted) return;
         setPlansByCourse((previous) => ({ ...previous, [courseId]: plan }));
       }
@@ -186,7 +194,7 @@ export function PlanningSection({
     if (courseId) setErrorByCourse((previous) => ({ ...previous, [courseId]: message }));
   });
 
-  if (!course || !courseId) {
+  if (!course) {
     return (
       <div className="panel-grid">
         <div className="card">
@@ -229,8 +237,7 @@ export function PlanningSection({
     setStartingByCourse((prev) => ({ ...prev, [courseId]: true }));
 
     try {
-      const execution = await startPlanningRun(token, {
-        course_id: courseId,
+      const execution = await startGlobalPlanningRun(token, {
         horizon_start: startDate.toISOString(),
         horizon_end: endDate.toISOString(),
       });
@@ -289,8 +296,11 @@ export function PlanningSection({
         onGoToAvailability={onGoToAvailability}
         onGoToEditor={(period) => {
           if (period) setPeriod({ start: localDateValue(period.from), end: localDateValue(period.until) }, true);
-          planEditor.current?.focus({ preventScroll: true });
-          planEditor.current?.scrollIntoView();
+          setEditorOpen(true);
+          window.setTimeout(() => {
+            planEditor.current?.focus({ preventScroll: true });
+            planEditor.current?.scrollIntoView();
+          }, 0);
         }}
       />
     </div>
@@ -302,12 +312,11 @@ export function PlanningSection({
       <div className="card study-workflow">
         <div className="card-header">
           <div>
-            <span className="badge badge--teal">{course.code}</span>
             <h2 className="card-title card-title--spaced">
-              Cronograma de estudio · {course.name}
+              Cronograma general de estudio
             </h2>
             <p className="card-subtitle">
-              Elige qué días quieres planificar. Usaremos tus horarios guardados y las actividades del curso que confirmaste.
+              Planifica las actividades confirmadas de todos tus cursos con tus horarios guardados.
             </p>
           </div>
         </div>
@@ -318,6 +327,10 @@ export function PlanningSection({
           </div>
         )}
 
+        <details open={!studyPlan || editorOpen} onToggle={(event) => {
+          if (studyPlan) setEditorOpen(event.currentTarget.open);
+        }}>
+        <summary className="section-title">{studyPlan ? "Configurar o recalcular cronograma" : "Configurar cronograma"}</summary>
         <form
           ref={planEditor}
           tabIndex={-1}
@@ -327,13 +340,15 @@ export function PlanningSection({
         >
           <fieldset className="study-fields form-stack" disabled={generating}>
             <legend className="section-title">Período de estudio</legend>
-            {suggestedPeriod.loading && <p role="status">Consultando fechas de las evaluaciones…</p>}
-            {suggestedPeriod.error && <p role="status">No se pudieron consultar las fechas sugeridas. Puedes elegir el período manualmente.</p>}
-            {suggestedPeriod.suggestion && <div className="study-period-check">
-              <p>Primera evaluación: {localDateFromValue(suggestedPeriod.suggestion.first).toLocaleDateString("es-PE")}.
-                Período sugerido: {localDateFromValue(suggestedPeriod.suggestion.start).toLocaleDateString("es-PE")} al {localDateFromValue(suggestedPeriod.suggestion.end).toLocaleDateString("es-PE")}.</p>
+            {requirements.requirements === null && !requirements.error && <p role="status">Consultando fechas de las evaluaciones…</p>}
+            {requirements.error && <div role="status">
+              <p>No se pudieron consultar las fechas sugeridas. Puedes elegir el período manualmente.</p>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={requirements.retry}>Reintentar</button>
+            </div>}
+            {suggestion && <div className="study-period-check">
+              <p>Primera evaluación: {localDateFromValue(suggestion.first).toLocaleDateString("es-PE")}.
+                Período sugerido: {localDateFromValue(suggestion.start).toLocaleDateString("es-PE")} al {localDateFromValue(suggestion.end).toLocaleDateString("es-PE")}.</p>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
-                const suggestion = suggestedPeriod.suggestion;
                 if (suggestion) setPeriod({ start: suggestion.start, end: suggestion.end }, true);
               }}>Usar período sugerido</button>
             </div>}
@@ -411,6 +426,7 @@ export function PlanningSection({
             )}
           </div>
         </form>
+        </details>
 
         {planningExecution && (
           <div

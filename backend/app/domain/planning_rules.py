@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 
@@ -86,3 +86,39 @@ def validate_study_plan(
         if assigned[activity.activity_id] < activity.estimated_minutes
     }
     return accepted, pending
+
+
+def allocate_study_time(
+    activities: list[PlanningActivity],
+    availability: list[StudyWindow],
+    horizon: StudyWindow,
+) -> tuple[list[StudyBlock], dict[UUID, str]]:
+    """Allocate available minutes in deadline order, using each interval only once."""
+    windows = remaining_study_windows(availability, horizon, [])
+    windows.sort(key=lambda window: window.start)
+    merged: list[StudyWindow] = []
+    for window in windows:
+        if merged and window.start <= merged[-1].end:
+            previous = merged.pop()
+            merged.append(StudyWindow(previous.start, max(previous.end, window.end)))
+        else:
+            merged.append(window)
+
+    normalized_availability = list(merged)
+    blocks: list[StudyBlock] = []
+    for activity in sorted(activities, key=lambda item: (item.due_at, str(item.activity_id))):
+        remaining = activity.estimated_minutes
+        next_windows: list[StudyWindow] = []
+        for window in merged:
+            end = min(window.end, activity.due_at)
+            minutes = min(remaining, int((end - window.start).total_seconds() // 60))
+            if minutes <= 0:
+                next_windows.append(window)
+                continue
+            block_end = window.start + timedelta(minutes=minutes)
+            blocks.append(StudyBlock(activity.activity_id, StudyWindow(window.start, block_end)))
+            remaining -= minutes
+            if block_end < window.end:
+                next_windows.append(StudyWindow(block_end, window.end))
+        merged = next_windows
+    return validate_study_plan(activities, normalized_availability, horizon, blocks)

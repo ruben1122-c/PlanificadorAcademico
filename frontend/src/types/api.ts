@@ -191,6 +191,8 @@ export interface StudyBlock {
   id: string;
   activity_id: string;
   activity_title: string | null;
+  course_code?: string | null;
+  course_name?: string | null;
   start_at: string;
   end_at: string;
   duration_minutes: number;
@@ -201,6 +203,8 @@ export interface PlanPendingActivity {
   id: string;
   activity_id: string;
   activity_title: string | null;
+  course_code?: string | null;
+  course_name?: string | null;
   reason: string;
 }
 
@@ -215,7 +219,7 @@ export interface StudyPlan {
   planner_summary: string | null;
   blocks: StudyBlock[];
   pending_activities: PlanPendingActivity[];
-  activities?: { id: string; title: string; due_at: string; estimated_minutes: number; completed_minutes?: number }[];
+  activities?: { id: string; title: string; course_code?: string | null; course_name?: string | null; due_at: string; estimated_minutes: number; completed_minutes?: number }[];
   previous_completed_blocks?: StudyBlock[];
   created_at: string;
 }

@@ -21,6 +21,47 @@ from app.worker import DurableWorker
 
 
 class CoursePlanningAndWorkerTest(unittest.TestCase):
+    def test_global_replanning_uses_all_courses_and_completed_progress(self):
+        owner_id, execution_id = uuid4(), uuid4()
+        first_id, second_id = uuid4(), uuid4()
+        start = datetime(2026, 9, 12, 16, tzinfo=timezone.utc)
+        end = start + timedelta(days=30)
+        repo = MagicMock()
+        repo.list_availability_for_owner.return_value = [SimpleNamespace(start_at=start, end_at=start + timedelta(hours=4))]
+        repo.list_global_activities.return_value = [
+            SimpleNamespace(id=first_id, course_id=uuid4(), course_code="IF1", course_name="Uno",
+                            due_at=end, title="Examen", review_status="approved", estimated_minutes=120),
+            SimpleNamespace(id=second_id, course_id=uuid4(), course_code="IF2", course_name="Dos",
+                            due_at=end, title="Proyecto", review_status="edited", estimated_minutes=60),
+        ]
+        repo.list_all_completed_blocks.return_value = [
+            SimpleNamespace(activity_id=first_id, start_at=start, end_at=start + timedelta(minutes=30), duration_minutes=30)
+        ]
+        repo.create_global_study_plan.return_value = SimpleNamespace(id=uuid4())
+        pipeline = MagicMock()
+        pipeline.run.return_value = {"accepted_blocks": [], "pending": {}}
+        service = PlanningService(repo, MagicMock(), pipeline, "test-model")
+        service.run_planning_job(execution_id, owner_id, None, start, end, is_global=True)
+        self.assertEqual(pipeline.run.call_args.kwargs["activities"], [
+            PlanningActivity(first_id, end, 90), PlanningActivity(second_id, end, 60),
+        ])
+        self.assertEqual(pipeline.run.call_args.kwargs["availability"], [
+            StudyWindow(start + timedelta(minutes=30), start + timedelta(hours=4)),
+        ])
+        self.assertEqual([item["course_code"] for item in repo.create_global_study_plan.call_args.kwargs["activities_snapshot"]],
+                         ["IF1", "IF2"])
+        repo.mark_planning_execution_completed.assert_called_once()
+        repo.mark_planning_execution_failed.assert_not_called()
+
+    def test_global_request_without_availability_never_enqueues(self):
+        repo = MagicMock()
+        repo.list_availability_for_owner.return_value = []
+        service = PlanningService(repo, MagicMock(), MagicMock(), "test-model")
+        start = datetime(2026, 9, 12, tzinfo=timezone.utc)
+        with self.assertRaises(ValidationError):
+            service.start_global_planning_run(uuid4(), start, start + timedelta(days=7))
+        repo.create_global_planning_execution.assert_not_called()
+
     def test_planning_run_requires_availability_with_positive_overlap_before_enqueue(self):
         owner_id, course_id = uuid4(), uuid4()
         start = datetime(2026, 12, 4, 16, tzinfo=timezone.utc)

@@ -17,6 +17,42 @@ from app.main import app
 
 
 class CourseAccessTest(unittest.TestCase):
+    def test_global_planning_routes_use_authenticated_owner(self):
+        user = AuthenticatedUser(uuid4(), "student@example.com")
+        now = datetime.now(timezone.utc)
+        planning_service = MagicMock()
+        from app.domain.models import PlanningExecution
+        execution = PlanningExecution(
+            id=uuid4(), owner_id=user.id, status="pending", model_name="test",
+            horizon_start=now, horizon_end=now.replace(year=now.year + 1), plan_id=None,
+            activities_count=0, blocks_count=0, pending_count=0, error_message=None,
+            started_at=None, completed_at=None, created_at=now, updated_at=now, is_global=True,
+        )
+        planning_service.start_global_planning_run.return_value = execution
+        planning_service.get_latest_global_plan.return_value = None
+
+        class Auth:
+            def get_current_user(self, token):
+                return user
+
+        app.dependency_overrides[get_auth_service] = Auth
+        app.dependency_overrides[get_planning_service] = lambda: planning_service
+        self.addCleanup(app.dependency_overrides.clear)
+        headers = {"Authorization": "Bearer test-token"}
+        with TestClient(app) as client:
+            response = client.post("/api/v1/planning-runs/global", headers=headers, json={
+                "horizon_start": execution.horizon_start.isoformat(),
+                "horizon_end": execution.horizon_end.isoformat(),
+            })
+            self.assertEqual(response.status_code, 202)
+            self.assertEqual(response.json()["owner_id"], str(user.id))
+            self.assertEqual(response.json()["execution_type"], "planning")
+            self.assertEqual(client.get("/api/v1/plans/global/latest", headers=headers).json(), None)
+        planning_service.start_global_planning_run.assert_called_once_with(
+            user.id, execution.horizon_start, execution.horizon_end,
+        )
+        planning_service.get_latest_global_plan.assert_called_once_with(user.id)
+
     def test_course_api_accepts_and_returns_decimal_credits(self):
         user = AuthenticatedUser(uuid4(), "student@example.com")
         now = datetime.now(timezone.utc)

@@ -5,7 +5,7 @@ from uuid import UUID
 
 import psycopg
 
-from app.domain.exceptions import DocumentNotFoundError, ExternalServiceError
+from app.domain.exceptions import DocumentNotFoundError, ExternalServiceError, ValidationError
 from app.domain.models import (
     ExtractedActivity,
     ExtractionConflict,
@@ -694,6 +694,13 @@ class PostgresExtractionRepository:
         try:
             with get_db_connection(self._database_url) as conn:
                 with conn.cursor() as cur:
+                    cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 371003))", (str(owner_id),))
+                    cur.execute("""
+                        SELECT EXISTS (SELECT 1 FROM public.planning_executions
+                          WHERE owner_id = %s AND is_global AND status IN ('pending', 'running')) AS busy
+                    """, (owner_id,))
+                    if cur.fetchone()["busy"]:
+                        raise ValidationError("Espera a que termine el cronograma para editar actividades.")
                     cur.execute(query, tuple(params))
                     row = cur.fetchone()
         except psycopg.Error as exc:

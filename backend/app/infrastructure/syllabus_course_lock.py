@@ -64,9 +64,12 @@ def require_idle_syllabus(
         ) OR EXISTS (
             SELECT 1 FROM public.extraction_executions
             WHERE owner_id = %s AND course_id = %s AND {ACTIVE_EXTRACTION}
+        ) OR EXISTS (
+            SELECT 1 FROM public.planning_executions
+            WHERE owner_id = %s AND is_global AND status IN ('pending', 'running')
         ) AS busy
         """,
-        (owner_id, course_id, owner_id, course_id),
+        (owner_id, course_id, owner_id, course_id, owner_id),
     )
     if cur.fetchone()["busy"]:
         raise SyllabusBusyError("Ya hay una carga o un análisis activo en este curso.")

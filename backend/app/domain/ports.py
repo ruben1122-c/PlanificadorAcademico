@@ -259,6 +259,17 @@ class PlanningRepository(Protocol):
     def list_completed_blocks(self, owner_id: UUID, course_id: UUID) -> list[PlanBlock]:
         """Read completed blocks across this course's plans."""
 
+    def list_all_completed_blocks(self, owner_id: UUID) -> list[PlanBlock]:
+        """Read completed blocks across completed plans belonging to the account."""
+
+    def list_global_activities(self, owner_id: UUID, horizon_start: datetime) -> list[ExtractedActivity]:
+        """Read eligible activities from all current syllabi."""
+
+    def create_global_planning_execution(
+        self, owner_id: UUID, horizon_start: datetime, horizon_end: datetime, model_name: str
+    ) -> PlanningExecution:
+        """Enqueue one account-wide planning execution."""
+
     def set_block_completion(
         self, owner_id: UUID, plan_id: UUID, block_id: UUID, completed: bool
     ) -> None:
@@ -352,3 +363,21 @@ class PlanningRepository(Protocol):
         self, plan_id: UUID | None, owner_id: UUID, course_id: UUID | None = None
     ) -> StudyPlan | None:
         """Fetch a specific plan or the latest completed plan for a course."""
+
+    def create_global_study_plan(
+        self,
+        owner_id: UUID,
+        course_id: None,
+        execution_id: UUID,
+        horizon: StudyWindow,
+        model_name: str,
+        planner_summary: str | None,
+        availability_snapshot: list[dict[str, Any]],
+        activities_snapshot: list[dict[str, Any]],
+        blocks: list[StudyBlock],
+        pending: dict[UUID, str],
+    ) -> StudyPlan:
+        """Persist the shared plan for all current courses."""
+
+    def get_latest_global_plan(self, owner_id: UUID) -> StudyPlan | None:
+        """Fetch the most recent completed account-wide plan."""

@@ -22,11 +22,12 @@ class PostgresCourseRepository:
     def delete_for_owner(self, course_id: UUID, owner_id: UUID) -> None:
         try:
             with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
+                cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 371003))", (str(owner_id),))
                 require_course(cur, owner_id, course_id, lock=True)
                 require_idle_syllabus(cur, owner_id, course_id)
                 cur.execute(
                     """SELECT 1 FROM public.planning_executions
-                       WHERE course_id = %s AND owner_id = %s
+                       WHERE (course_id = %s OR is_global) AND owner_id = %s
                          AND status IN ('pending', 'running') LIMIT 1""",
                     (course_id, owner_id),
                 )

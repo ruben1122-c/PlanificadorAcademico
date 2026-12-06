@@ -11,6 +11,7 @@ from app.domain.planning_rules import (
     PlanningActivity,
     StudyBlock,
     StudyWindow,
+    allocate_study_time,
     validate_study_plan,
 )
 from app.infrastructure.chat_model import build_chat_model
@@ -161,6 +162,18 @@ class StudyPlanningPipeline:
             horizon=state["horizon"],
             proposed_blocks=state.get("proposed_blocks", []),
         )
+        if pending:
+            fallback_blocks, fallback_pending = allocate_study_time(
+                state["activities"], state["availability"], state["horizon"]
+            )
+            proposed_minutes = sum((block.window.end - block.window.start).total_seconds() for block in accepted_blocks)
+            fallback_minutes = sum((block.window.end - block.window.start).total_seconds() for block in fallback_blocks)
+            if fallback_minutes > proposed_minutes:
+                return {
+                    "accepted_blocks": fallback_blocks,
+                    "pending": fallback_pending,
+                    "planner_summary": "Se distribuyeron los bloques disponibles por fecha de evaluación.",
+                }
         return {
             "accepted_blocks": accepted_blocks,
             "pending": pending,

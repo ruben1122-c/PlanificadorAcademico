@@ -82,7 +82,7 @@ class DurableWorker:
                 planning_job.id,
                 planning_job.attempt_count,
             )
-            if planning_job.course_id is None:
+            if planning_job.course_id is None and not planning_job.is_global:
                 self._planning_repository.mark_planning_execution_failed(
                     execution_id=planning_job.id,
                     owner_id=planning_job.owner_id,
@@ -91,6 +91,7 @@ class DurableWorker:
                 )
                 return True
 
+            options = {"is_global": True} if planning_job.is_global else {}
             self._planning_service.run_planning_job(
                 execution_id=planning_job.id,
                 owner_id=planning_job.owner_id,
@@ -98,6 +99,7 @@ class DurableWorker:
                 horizon_start=planning_job.horizon_start,
                 horizon_end=planning_job.horizon_end,
                 worker_id=self._worker_id,
+                **options,
             )
             return True
 

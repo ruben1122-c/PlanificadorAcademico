@@ -42,7 +42,7 @@ function entriesForDay(plan: StudyPlan | null, day: Date): CalendarEntry[] {
     entries.push({
       id: block.id,
       kind: "study",
-      title: block.activity_title ?? "Actividad de estudio",
+      title: `${block.course_code ? block.course_code + " · " : ""}${block.activity_title ?? "Actividad de estudio"}`,
       time: visibleStart,
       label: `${localTimeFormat.format(visibleStart)} – ${visibleEnd}`,
       block,
@@ -55,7 +55,7 @@ function entriesForDay(plan: StudyPlan | null, day: Date): CalendarEntry[] {
     entries.push({
       id: activity.id,
       kind: "deadline",
-      title: activity.title,
+      title: `${activity.course_code ? activity.course_code + " · " : ""}${activity.title}`,
       time,
       label: localTimeFormat.format(time),
     });
@@ -192,7 +192,7 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
         {todayStudyEntries.length > 0 ? <CalendarEntries entries={todayStudyEntries} {...completion} />
           : upcomingBlock && nextBlockDate ? <div className="calendar-today-next">
             <span>Tu próximo bloque de estudio</span>
-            <strong>{upcomingBlock.activity_title ?? "Actividad de estudio"}</strong>
+            <strong>{upcomingBlock.course_code ? `${upcomingBlock.course_code} · ` : ""}{upcomingBlock.activity_title ?? "Actividad de estudio"}</strong>
             <small>{dateFormat.format(nextBlockDate)} · {localTimeFormat.format(nextBlockDate)} – {localTimeFormat.format(new Date(upcomingBlock.end_at))}</small>
           </div> : <p className="calendar-message">Hoy no tienes bloques de estudio ni bloques próximos.</p>}
       </section>}
@@ -201,7 +201,7 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
           <div>
             <span>Próxima evaluación</span>
             {upcomingDeadline && nextDeadlineDate ? <>
-              <strong>{upcomingDeadline.title}</strong>
+              <strong>{upcomingDeadline.course_code ? `${upcomingDeadline.course_code} · ` : ""}{upcomingDeadline.title}</strong>
               <small>{dateFormat.format(nextDeadlineDate)} · {localTimeFormat.format(nextDeadlineDate)}</small>
             </> : <strong>Sin evaluaciones próximas en el plan</strong>}
           </div>
@@ -352,7 +352,8 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
       )}
 
       {plan && <>
-      <h4 className="section-title calendar-pending-title">Tiempo de estudio pendiente ({plan.pending_activities.length})</h4>
+      <details className="calendar-pending">
+      <summary className="section-title calendar-pending-title">Tiempo de estudio pendiente ({plan.pending_activities.length})</summary>
       {plan.pending_activities.length === 0 ? (
         <p className="card-subtitle">Sin actividades pendientes en este plan.</p>
       ) : (
@@ -364,7 +365,7 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
             ));
             return (
               <li key={item.id} className="doc-row">
-                <strong>{activity?.title ?? item.activity_title ?? "Actividad sin título"}</strong>
+                <strong>{item.course_code ? `${item.course_code} · ` : ""}{activity?.title ?? item.activity_title ?? "Actividad sin título"}</strong>
                 <span className="badge badge--warning">
                   {item.reason === "INSUFFICIENT_AVAILABILITY" && remaining
                     ? `Faltan ${remaining} min por programar para ${activity?.title ?? item.activity_title ?? "esta actividad"}`
@@ -379,6 +380,7 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
         <button type="button" className="btn btn-secondary btn-sm calendar-availability"
           onClick={onGoToAvailability}>Agregar disponibilidad</button>
       )}
+      </details>
       </>}
     </div>
   );

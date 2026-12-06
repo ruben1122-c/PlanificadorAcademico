@@ -124,6 +124,8 @@ class ExtractedActivity:
     reviewed_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    course_code: str | None = None
+    course_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -182,6 +184,7 @@ class PlanningExecution:
     attempt_count: int = 0
     stage: str | None = None
     stage_timings: dict[str, Any] = field(default_factory=dict)
+    is_global: bool = False
 
 
 @dataclass(frozen=True)
@@ -198,6 +201,8 @@ class PlanBlock:
     duration_minutes: int
     created_at: datetime
     completed_at: datetime | None = None
+    course_code: str | None = None
+    course_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -211,6 +216,8 @@ class PlanPendingActivity:
     activity_title: str | None
     reason: str
     created_at: datetime
+    course_code: str | None = None
+    course_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -220,6 +227,8 @@ class PlannedActivity:
     due_at: datetime
     estimated_minutes: int
     completed_minutes: int = 0
+    course_code: str | None = None
+    course_name: str | None = None
 
 
 @dataclass(frozen=True)

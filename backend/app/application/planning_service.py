@@ -77,7 +77,7 @@ class PlanningService:
     def start_planning_run(
         self,
         owner_id: UUID,
-        course_id: UUID,
+        course_id: UUID | None,
         horizon_start: datetime,
         horizon_end: datetime,
     ) -> PlanningExecution:
@@ -116,6 +116,7 @@ class PlanningService:
         horizon_start: datetime,
         horizon_end: datetime,
         worker_id: str | None = None,
+        is_global: bool = False,
     ) -> None:
         """Durable worker job that runs LangGraph + Groq planner and persists blocks/pending."""
         job_start = time.monotonic()
@@ -138,8 +139,8 @@ class PlanningService:
 
             t0 = time.monotonic()
             _record_stage("load_inputs")
-            course = self._course_repository.get_by_id_for_owner(course_id, owner_id)
-            if course is None:
+            course = None if is_global else self._course_repository.get_by_id_for_owner(course_id, owner_id)
+            if not is_global and course is None:
                 raise CourseNotFoundError("Curso no encontrado.")
 
             horizon = StudyWindow(start=horizon_start, end=horizon_end)
@@ -155,18 +156,23 @@ class PlanningService:
                     "Ya no hay horarios de disponibilidad dentro del período elegido. Actualiza tu disponibilidad y vuelve a generar el cronograma."
                 )
 
-            eligible_activities = (
-                self._planning_repository.list_plannable_activities_for_owner(
+            if is_global:
+                eligible_activities = self._planning_repository.list_global_activities(owner_id, horizon.start)
+            else:
+                eligible_activities = self._planning_repository.list_plannable_activities_for_owner(
                     owner_id=owner_id,
                     course_id=course.id,
                     horizon_start=horizon.start,
                 )
-            )
             eligible_ids = {activity.id for activity in eligible_activities}
             completed_minutes: dict[UUID, int] = {}
             completed_windows: list[StudyWindow] = []
             if eligible_ids:
-                for block in self._planning_repository.list_completed_blocks(owner_id, course_id):
+                completed_blocks = (
+                    self._planning_repository.list_all_completed_blocks(owner_id)
+                    if is_global else self._planning_repository.list_completed_blocks(owner_id, course_id)
+                )
+                for block in completed_blocks:
                     if block.activity_id in eligible_ids:
                         completed_minutes[block.activity_id] = (
                             completed_minutes.get(block.activity_id, 0) + block.duration_minutes
@@ -194,6 +200,8 @@ class PlanningService:
                     {
                         "id": str(act.id),
                         "course_id": str(act.course_id),
+                        "course_code": getattr(act, "course_code", None),
+                        "course_name": getattr(act, "course_name", None),
                         "title": act.title,
                         "review_status": act.review_status,
                         "estimated_minutes": act.estimated_minutes,
@@ -233,9 +241,10 @@ class PlanningService:
 
             t0 = time.monotonic()
             _record_stage("persist_plan")
-            plan = self._planning_repository.create_study_plan(
+            create_plan = self._planning_repository.create_global_study_plan if is_global else self._planning_repository.create_study_plan
+            plan = create_plan(
                 owner_id=owner_id,
-                course_id=course.id,
+                course_id=None if is_global else course.id,
                 execution_id=execution_id,
                 horizon=horizon,
                 model_name=self._model_name,
@@ -304,6 +313,22 @@ class PlanningService:
         return self._planning_repository.get_study_plan_for_owner(
             plan_id=None, owner_id=owner_id, course_id=course_id
         )
+
+    def start_global_planning_run(self, owner_id: UUID, horizon_start: datetime, horizon_end: datetime) -> PlanningExecution:
+        try:
+            horizon = StudyWindow(start=horizon_start, end=horizon_end)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        windows = [StudyWindow(row.start_at, row.end_at)
+                   for row in self._planning_repository.list_availability_for_owner(owner_id)]
+        if not self._has_availability_in_horizon(windows, horizon):
+            raise ValidationError("Registra al menos un horario de disponibilidad dentro del período elegido antes de generar el cronograma.")
+        return self._planning_repository.create_global_planning_execution(
+            owner_id, horizon.start, horizon.end, self._model_name
+        )
+
+    def get_latest_global_plan(self, owner_id: UUID) -> StudyPlan | None:
+        return self._planning_repository.get_latest_global_plan(owner_id)
 
     @staticmethod
     def _has_availability_in_horizon(

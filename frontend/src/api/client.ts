@@ -287,6 +287,17 @@ export function startPlanningRun(
   });
 }
 
+export function startGlobalPlanningRun(
+  token: string,
+  payload: { horizon_start: string; horizon_end: string },
+): Promise<ExtractionExecution> {
+  return apiRequest<ExtractionExecution>("/planning-runs/global", { method: "POST", token, body: payload });
+}
+
+export function getLatestGlobalStudyPlan(token: string, signal?: AbortSignal): Promise<StudyPlan | null> {
+  return apiRequest<StudyPlan | null>("/plans/global/latest", { token, signal });
+}
+
 export function getStudyPlan(
   token: string,
   planId: string,

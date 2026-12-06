@@ -6,6 +6,7 @@ from app.api.dependencies import get_current_user, get_planning_service
 from app.api.schemas import (
     ExecutionResponse,
     PlanningRunRequest,
+    GlobalPlanningRunRequest,
     StudyBlockCompletionRequest,
     StudyPlanResponse,
 )
@@ -13,6 +14,30 @@ from app.application.planning_service import PlanningService
 from app.domain.models import AuthenticatedUser
 
 router = APIRouter(tags=["planning"])
+
+
+@router.post("/planning-runs/global", response_model=ExecutionResponse, status_code=status.HTTP_202_ACCEPTED)
+def start_global_planning_run(
+    payload: GlobalPlanningRunRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    planning_service: PlanningService = Depends(get_planning_service),
+) -> ExecutionResponse:
+    execution = planning_service.start_global_planning_run(
+        current_user.id, payload.horizon_start, payload.horizon_end,
+    )
+    return ExecutionResponse.model_validate({
+        **execution.__dict__,
+        "execution_type": "planning",
+    })
+
+
+@router.get("/plans/global/latest", response_model=StudyPlanResponse | None)
+def get_latest_global_study_plan(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    planning_service: PlanningService = Depends(get_planning_service),
+) -> StudyPlanResponse | None:
+    plan = planning_service.get_latest_global_plan(current_user.id)
+    return StudyPlanResponse.model_validate(plan) if plan else None
 
 
 @router.post(

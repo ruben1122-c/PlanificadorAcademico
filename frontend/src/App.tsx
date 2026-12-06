@@ -176,7 +176,7 @@ export function App() {
   const suggestedPeriod = useSuggestedStudyPeriod(
     token, activeCourse?.id ?? null, activeTab === "availability" || activeTab === "schedule",
   );
-  const studyRequirements = useStudyRequirements(token, courses, activeTab === "availability");
+  const studyRequirements = useStudyRequirements(token, courses, activeTab === "availability" || activeTab === "schedule");
   const unavailableCourse = courseScoped && coursesVerified && !activeCourse;
   const routeNeedsCourseLoad = courseScoped && !coursesVerified;
 
@@ -523,7 +523,7 @@ export function App() {
                 course={activeCourse}
                 visible={activeTab === "schedule" && !!activeCourse}
                 availability={savedAvailability}
-                suggestedPeriod={suggestedPeriod}
+                requirements={studyRequirements}
                 onGoToCourses={() => setActiveTab("courses")}
                 onGoToAvailability={() => setActiveTab("availability")}
                 onGoToSyllabus={() => setActiveTab("syllabus")}

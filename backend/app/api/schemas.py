@@ -263,6 +263,11 @@ class PlanningRunRequest(BaseModel):
     horizon_end: datetime
 
 
+class GlobalPlanningRunRequest(BaseModel):
+    horizon_start: datetime
+    horizon_end: datetime
+
+
 class StudyBlockResponse(BaseModel):
     """Persisted study block assigned to an activity."""
 
@@ -275,6 +280,8 @@ class StudyBlockResponse(BaseModel):
     end_at: datetime
     duration_minutes: int
     completed_at: datetime | None = None
+    course_code: str | None = None
+    course_name: str | None = None
 
 
 class StudyBlockCompletionRequest(BaseModel):
@@ -290,6 +297,8 @@ class PlanPendingActivityResponse(BaseModel):
     activity_id: UUID
     activity_title: str | None = None
     reason: str
+    course_code: str | None = None
+    course_name: str | None = None
 
 
 class PlannedActivityResponse(BaseModel):
@@ -300,6 +309,8 @@ class PlannedActivityResponse(BaseModel):
     due_at: datetime
     estimated_minutes: int
     completed_minutes: int = 0
+    course_code: str | None = None
+    course_name: str | None = None
 
 
 class StudyPlanResponse(BaseModel):
