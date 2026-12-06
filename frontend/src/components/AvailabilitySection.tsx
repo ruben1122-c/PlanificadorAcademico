@@ -156,6 +156,15 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
 
   function chooseDate(date: Date) {
     const day = localDateValue(date);
+    if (editingId && day !== draft.day) {
+      setEditingId(null);
+      endWasChosen.current = false;
+      setDraft(freshDraft(day));
+      setAnchor(null);
+      setError(null);
+      setMessage(null);
+      return;
+    }
     setDraft((previous) => ({
       ...previous,
       day,
@@ -290,12 +299,16 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
     end: Date.parse(window.end_at) >= shiftLocalDay(selectedDate, 1).getTime() ? 1440 : clockMinutes(localTimeFormat.format(new Date(window.end_at))),
   }));
   const repeatedDates = repeat ? repeatDates(selectedDate, repeatUntil, repeatDays) : [];
+  const startAt = draft.start ? new Date(`${draft.day}T${draft.start}`) : null;
+  const endAt = draft.end ? new Date(`${draft.endDay || draft.day}T${draft.end}`) : null;
+  const duration = startAt && endAt ? (endAt.getTime() - startAt.getTime()) / 60_000 : 0;
+  const validDraft = Boolean(startAt && endAt && duration > 0 && (!repeat || (repeatUntil >= draft.day && repeatedDates.length > 0)));
   const recurrenceLabel = repeat
     ? `${WEEKDAYS.filter(({ id }) => repeatDays.includes(id)).map(({ name }) => name.toLowerCase()).join(" y ") || "Elige días"}${repeatUntil ? ` · hasta el ${new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "long" }).format(localDateFromValue(repeatUntil))}` : ""}`
     : localDayFormat.format(selectedDate);
 
   return (
-    <div className="card study-workflow">
+    <div className="card study-workflow availability-workflow">
       <div className="card-header">
         <div>
           <h2 className="card-title">Disponibilidad de estudio</h2>
@@ -321,6 +334,28 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
       {!windows && !loadError && <p className="loading-state" role="status">Cargando tus horarios…</p>}
 
       {windows && <>
+        <StudyWeek
+          week={week} selectedDay={draft.day} onDayChange={chooseDate}
+          onWeekChange={(newWeek) => chooseDate(shiftLocalDay(newWeek, (selectedDate.getDay() + 6) % 7))}
+          daySummary={(date) => {
+            const next = shiftLocalDay(date, 1).getTime();
+            const minutes = dayWindows(sorted, date).reduce((sum, item) => sum +
+              (Math.min(Date.parse(item.end_at), next) - Math.max(Date.parse(item.start_at), date.getTime())) / 60_000, 0);
+            return { count: minutes, label: minutes ? formatDuration(minutes) : "Libre" };
+          }}
+          showSummary disabled={saving}
+        />
+        <details className="study-date-jump">
+          <summary>Ir a otra fecha</summary>
+          <label className="form-field study-end-day">
+            <span className="form-label">Elegir fecha</span>
+            <input className="form-input" type="date" value={draft.day}
+              onChange={(event) => {
+                const date = localDateFromValue(event.target.value);
+                if (Number.isFinite(date.getTime())) chooseDate(date);
+              }} />
+          </label>
+        </details>
         <form className="study-editor form-stack" onSubmit={(event) => void handleSave(event)}>
             <h3 className="section-title">{editingId ? "Editar horario" : "Agregar un horario"}</h3>
             <fieldset className="study-fields form-stack" disabled={saving}>
@@ -356,20 +391,7 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
                   </label>
                 </>}
               </fieldset>
-              <div className="study-selected-date">
-                <strong>{localDayFormat.format(selectedDate)}</strong>
-                <details>
-                  <summary>Ir a otra fecha</summary>
-                  <label className="form-field study-end-day">
-                    <span className="form-label">Ir a una fecha</span>
-                    <input className="form-input" type="date" value={draft.day} disabled={editingId !== null}
-                      onChange={(event) => {
-                        const date = localDateFromValue(event.target.value);
-                        if (Number.isFinite(date.getTime())) chooseDate(date);
-                      }} />
-                  </label>
-                </details>
-              </div>
+              <div className="study-selected-date"><strong>{localDayFormat.format(selectedDate)}</strong></div>
               <div className="study-time-grid">
                 <label className="form-field">
                   <span className="form-label">Desde</span>
@@ -386,10 +408,12 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
               </div>
               <div className="study-duration-buttons" role="group" aria-label="Duración del horario">
                 {[30, 60, 120].map((minutes) => <button type="button" className="btn btn-secondary btn-sm" key={minutes}
+                  aria-pressed={duration === minutes}
                   disabled={saving || !draft.start} onClick={() => chooseDuration(minutes)}>
                   {minutes === 30 ? "30 min" : `${minutes / 60} h`}
                 </button>)}
               </div>
+              {draft.endDay && draft.end && <p className="study-end-hint">{draft.end} · {dayDifference(draft.day, draft.endDay) === 1 ? "día siguiente" : `fin el ${localDayFormat.format(localDateFromValue(draft.endDay))}`}</p>}
               <details open={draft.endDay ? true : undefined}>
                 <summary>Termina otro día</summary>
                 <label className="form-field study-end-day">
@@ -399,13 +423,13 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
                 </label>
               </details>
             </fieldset>
-            <p className="study-save-summary" aria-live="polite">
-              {`${recurrenceLabel} · ${draft.start || "--:--"}–${draft.end || "--:--"}${draft.endDay ? " (día siguiente)" : ""}${repeat && repeatedDates.length ? ` · ${repeatedDates.length} ${repeatedDates.length === 1 ? "franja" : "franjas"}` : ""}`}
-            </p>
+            {draft.start && draft.end && <p className="study-save-summary" aria-live="polite">
+              {`${recurrenceLabel} · ${draft.start}–${draft.end}${draft.endDay ? " (otro día)" : ""}${duration > 0 ? ` · ${formatDuration(duration)}` : " · Revisa la hora de fin"}${repeat ? ` · ${repeatedDates.length} ${repeatedDates.length === 1 ? "fecha" : "fechas"}` : ""}`}
+            </p>}
             {error && <p id="study-hours-error" className="alert alert--error" role="alert">{error}</p>}
             {message && <p className="alert alert--success" role="status">{message}</p>}
             <div className="btn-row">
-              <button type="submit" className="btn btn-primary" disabled={saving}>
+              <button type="submit" className="btn btn-primary" disabled={saving || !validDraft}>
                 {saving ? "Guardando…" : editingId ? "Guardar solo este día" : repeat ? "Guardar horarios" : "Guardar horario"}
               </button>
               {(editingId || draft.start || draft.end || draft.endDay) && (
@@ -422,6 +446,13 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
             </div>
         </form>
 
+          <div>
+            <h3 className="section-title study-list-title">Horarios del día</h3>
+            {selectedWindows.length === 0
+              ? <p className="study-empty">Este día está libre. Selecciona las horas en las que puedes estudiar.</p>
+              : <SavedHours windows={selectedWindows} busy={saving || editingId !== null} onEdit={handleEdit} onRemove={(window) => void handleRemove(window)} />}
+            {editingId && <p className="card-subtitle">Cambiarás solo este horario.</p>}
+          </div>
         <details className="study-grid-disclosure">
           <summary>Elegir en la cuadrícula</summary>
           <StudyTimePicker
@@ -431,23 +462,6 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
             disabled={saving || !draft.day}
           />
         </details>
-
-        <StudyWeek
-          week={week} selectedDay={draft.day} onDayChange={chooseDate}
-          onWeekChange={(newWeek) => chooseDate(shiftLocalDay(newWeek, (selectedDate.getDay() + 6) % 7))}
-          daySummary={(date) => {
-            const count = dayWindows(sorted, date).length;
-            return { count, label: `${count} ${count === 1 ? "horario" : "horarios"}` };
-          }}
-          disabled={saving}
-        />
-          <div>
-            <h3 className="section-title study-list-title">Horarios del día</h3>
-            {selectedWindows.length === 0
-              ? <p className="study-empty">Este día está libre. Selecciona las horas en las que puedes estudiar.</p>
-              : <SavedHours windows={selectedWindows} busy={saving || editingId !== null} onEdit={handleEdit} onRemove={(window) => void handleRemove(window)} />}
-            {editingId && <p className="card-subtitle">Cambiarás solo este horario.</p>}
-          </div>
       </>}
     </div>
   );

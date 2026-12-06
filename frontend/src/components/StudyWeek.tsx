@@ -9,6 +9,7 @@ interface StudyWeekDaysProps {
   onDayChange: (date: Date) => void;
   daySummary: (date: Date) => { count: number; label: string };
   disabled?: boolean;
+  showSummary?: boolean;
 }
 
 interface StudyWeekProps extends StudyWeekDaysProps {
@@ -19,7 +20,7 @@ export function StudyWeek({ onWeekChange, ...days }: StudyWeekProps) {
   const { week, onDayChange, disabled } = days;
   const end = shiftLocalDay(week, 6);
   return (
-    <div className="study-week">
+    <div className={days.showSummary ? "study-week study-week--availability" : "study-week"}>
       <div className="study-week-toolbar">
         <strong role="status">{shortDate.format(week)} – {shortDate.format(end)}, {end.getFullYear()}</strong>
         <div className="btn-row">
@@ -38,7 +39,7 @@ export function StudyWeek({ onWeekChange, ...days }: StudyWeekProps) {
   );
 }
 
-export function StudyWeekDays({ week, selectedDay, onDayChange, daySummary, disabled }: StudyWeekDaysProps) {
+export function StudyWeekDays({ week, selectedDay, onDayChange, daySummary, disabled, showSummary }: StudyWeekDaysProps) {
   const today = localDateValue(new Date());
   return (
       <div className="study-week-days" role="group" aria-label="Días de la semana">
@@ -50,7 +51,7 @@ export function StudyWeekDays({ week, selectedDay, onDayChange, daySummary, disa
             <button type="button" key={value} className="study-week-day" disabled={disabled}
               aria-current={value === today ? "date" : undefined}
               aria-pressed={selectedDay === value}
-              aria-label={`${localDayFormat.format(date)}${summary.count ? `, ${summary.label}` : ""}`}
+              aria-label={`${localDayFormat.format(date)}${summary.count || showSummary ? `, ${summary.label}` : ""}`}
               onClick={() => onDayChange(date)}>
               <span>{shortDay.format(date)}</span>
               <strong>{date.getDate()}</strong>
