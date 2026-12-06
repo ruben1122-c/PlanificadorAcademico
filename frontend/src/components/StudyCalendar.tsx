@@ -57,7 +57,7 @@ function entriesForDay(plan: StudyPlan | null, day: Date): CalendarEntry[] {
       kind: "deadline",
       title: `${activity.course_code ? activity.course_code + " · " : ""}${activity.title}`,
       time,
-      label: localTimeFormat.format(time),
+      label: activity.exam_end_at ? `${localTimeFormat.format(time)} – ${localTimeFormat.format(new Date(activity.exam_end_at))}` : localTimeFormat.format(time),
     });
   }
   return entries.sort((a, b) => a.time.getTime() - b.time.getTime());

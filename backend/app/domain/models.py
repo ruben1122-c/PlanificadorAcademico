@@ -126,6 +126,8 @@ class ExtractedActivity:
     updated_at: datetime
     course_code: str | None = None
     course_name: str | None = None
+    extracted_end_time: str | None = None
+    exam_end_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -229,6 +231,7 @@ class PlannedActivity:
     completed_minutes: int = 0
     course_code: str | None = None
     course_name: str | None = None
+    exam_end_at: datetime | None = None
 
 
 @dataclass(frozen=True)

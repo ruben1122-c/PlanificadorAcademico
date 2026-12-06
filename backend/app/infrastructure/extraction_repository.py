@@ -28,7 +28,7 @@ _EXECUTION_COLUMNS = (
 
 _ACTIVITY_COLUMNS = (
     "id, owner_id, course_id, document_id, execution_id, title, activity_type, "
-    "due_date, due_time, weight_percentage, description, estimated_minutes, due_at, "
+    "due_date, due_time, extracted_end_time, exam_end_at, weight_percentage, description, estimated_minutes, due_at, "
     "source_page, evidence_quote, evidence_valid, confidence, review_status, "
     "review_notes, reviewed_at, created_at, updated_at"
 )
@@ -85,6 +85,8 @@ class PostgresExtractionRepository:
             activity_type=row["activity_type"],
             due_date=row["due_date"],
             due_time=row["due_time"],
+            extracted_end_time=row.get("extracted_end_time"),
+            exam_end_at=row.get("exam_end_at"),
             weight_percentage=float(raw_weight) if raw_weight is not None else None,
             description=row["description"],
             estimated_minutes=row["estimated_minutes"],
@@ -478,6 +480,7 @@ class PostgresExtractionRepository:
                                 activity_type,
                                 due_date,
                                 due_time,
+                                extracted_end_time,
                                 weight_percentage,
                                 description,
                                 source_page,
@@ -485,7 +488,7 @@ class PostgresExtractionRepository:
                                 evidence_valid,
                                 confidence
                             )
-                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                             RETURNING id
                             """,
                             (
@@ -497,6 +500,7 @@ class PostgresExtractionRepository:
                                 item["activity_type"],
                                 item.get("due_date"),
                                 item.get("due_time"),
+                                item.get("extracted_end_time"),
                                 item.get("weight_percentage"),
                                 item.get("description"),
                                 item["source_page"],
@@ -638,6 +642,8 @@ class PostgresExtractionRepository:
         clear_estimated_minutes: bool = False,
         due_at: datetime | None = None,
         clear_due_at: bool = False,
+        exam_end_at: datetime | None = None,
+        clear_exam_end_at: bool = False,
     ) -> ExtractedActivity | None:
         """Update review metadata and optional fields for an owner-scoped activity."""
         set_clauses: list[str] = [
@@ -681,6 +687,11 @@ class PostgresExtractionRepository:
         elif due_at is not None:
             set_clauses.append("due_at = %s")
             params.append(due_at)
+        if clear_exam_end_at:
+            set_clauses.append("exam_end_at = NULL")
+        elif exam_end_at is not None:
+            set_clauses.append("exam_end_at = %s")
+            params.append(exam_end_at)
 
         params.extend([activity_id, owner_id])
         query = f"""

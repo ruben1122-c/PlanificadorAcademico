@@ -21,6 +21,33 @@ from app.worker import DurableWorker
 
 
 class CoursePlanningAndWorkerTest(unittest.TestCase):
+    def test_review_rejects_exam_end_before_start(self):
+        start = datetime(2026, 12, 12, 18, tzinfo=timezone.utc)
+        repo = MagicMock()
+        repo.get_activity_for_owner.return_value = SimpleNamespace(due_at=start, exam_end_at=None)
+        service = ExtractionService(MagicMock(), MagicMock(), repo, MagicMock(), MagicMock(), "test", lambda _: None)
+        with self.assertRaises(ValidationError):
+            service.review_activity(uuid4(), uuid4(), "edited", exam_end_at=start - timedelta(minutes=1))
+        repo.update_activity_review_for_owner.assert_not_called()
+
+    def test_worker_excludes_other_course_exam_from_availability(self):
+        start = datetime(2026, 12, 12, 17, tzinfo=timezone.utc)
+        end = start + timedelta(hours=3)
+        repo = MagicMock()
+        repo.list_availability_for_owner.return_value = [SimpleNamespace(start_at=start, end_at=end)]
+        repo.list_exam_windows_for_owner.return_value = [StudyWindow(start + timedelta(hours=1), start + timedelta(hours=2))]
+        repo.list_global_activities.return_value = []
+        repo.create_global_study_plan.return_value = SimpleNamespace(id=uuid4())
+        pipeline = MagicMock()
+        pipeline.run.return_value = {"accepted_blocks": [], "pending": {}}
+        PlanningService(repo, MagicMock(), pipeline, "test").run_planning_job(
+            uuid4(), uuid4(), None, start, end, is_global=True,
+        )
+        self.assertEqual(pipeline.run.call_args.kwargs["availability"], [
+            StudyWindow(start, start + timedelta(hours=1)),
+            StudyWindow(start + timedelta(hours=2), end),
+        ])
+
     def test_remove_availability_rejects_duplicate_ids_before_repository(self):
         repo = MagicMock()
         service = PlanningService(repo, MagicMock(), MagicMock(), "test")

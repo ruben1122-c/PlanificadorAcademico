@@ -113,6 +113,8 @@ export interface ExtractedActivity {
   activity_type: ActivityType;
   due_date: string | null;
   due_time: string | null;
+  extracted_end_time: string | null;
+  exam_end_at: string | null;
   weight_percentage: number | null;
   description: string | null;
   estimated_minutes: number | null;
@@ -165,6 +167,8 @@ export interface ActivityReviewPayload {
   clear_estimated_minutes?: boolean;
   due_at?: string | null;
   clear_due_at?: boolean;
+  exam_end_at?: string | null;
+  clear_exam_end_at?: boolean;
 }
 
 export interface AvailabilityIntervalPayload {
@@ -219,7 +223,7 @@ export interface StudyPlan {
   planner_summary: string | null;
   blocks: StudyBlock[];
   pending_activities: PlanPendingActivity[];
-  activities?: { id: string; title: string; course_code?: string | null; course_name?: string | null; due_at: string; estimated_minutes: number; completed_minutes?: number }[];
+  activities?: { id: string; title: string; course_code?: string | null; course_name?: string | null; due_at: string; exam_end_at?: string | null; estimated_minutes: number; completed_minutes?: number }[];
   previous_completed_blocks?: StudyBlock[];
   created_at: string;
 }

@@ -35,5 +35,7 @@ def review_activity(
         clear_estimated_minutes=payload.clear_estimated_minutes,
         due_at=payload.due_at,
         clear_due_at=payload.clear_due_at,
+        exam_end_at=payload.exam_end_at,
+        clear_exam_end_at=payload.clear_exam_end_at,
     )
     return ActivityResponse.model_validate(updated)

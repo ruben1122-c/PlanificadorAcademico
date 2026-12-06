@@ -234,6 +234,8 @@ class ExtractionRepository(Protocol):
         clear_estimated_minutes: bool = False,
         due_at: datetime | None = None,
         clear_due_at: bool = False,
+        exam_end_at: datetime | None = None,
+        clear_exam_end_at: bool = False,
     ) -> ExtractedActivity | None:
         """Update review status and optional fields on an owner-scoped activity."""
 
@@ -264,6 +266,9 @@ class PlanningRepository(Protocol):
 
     def list_all_completed_blocks(self, owner_id: UUID) -> list[PlanBlock]:
         """Read completed blocks across completed plans belonging to the account."""
+
+    def list_exam_windows_for_owner(self, owner_id: UUID) -> list[StudyWindow]:
+        """Read confirmed exam intervals across active syllabi."""
 
     def list_global_activities(self, owner_id: UUID, horizon_start: datetime) -> list[ExtractedActivity]:
         """Read eligible activities from all current syllabi."""

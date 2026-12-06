@@ -99,6 +99,8 @@ _SYSTEM_PROMPT = (
     "un laboratorio evaluado es lab; una exposición o sustentación es presentation. "
     "Si hay una evaluación concreta pero no puedes clasificarla, usa other. "
     "Si falta fecha, hora, ponderación o descripción, usa null. Si solo se indica una semana, "
+    "Para exámenes extrae la hora de fin solo si aparece explícitamente; inclúyela literalmente en la cita. "
+    "Nunca confundas el tiempo de estudio con la duración del examen. "
     "consérvala en la cita y deja la fecha en null. No inventes datos. "
     "Copia una cita literal del texto original en evidence_quote. Si hay una fecha explícita, "
     "inclúyela en la cita. En una tabla cita texto de la fila correspondiente sin añadir "
@@ -127,6 +129,10 @@ class ExtractedActivitySchema(BaseModel):
     due_time: str | None = Field(
         default=None,
         description="Hora de entrega o examen si aparece (ej. 23:59 o 14:00).",
+    )
+    extracted_end_time: str | None = Field(
+        default=None,
+        description="Hora explícita de fin del examen en formato HH:MM; null si falta.",
     )
     weight_percentage: float | None = Field(
         default=None,
@@ -618,7 +624,7 @@ class SyllabusExtractionPipeline:
                 for idx, page in enumerate(doc, start=1):
                     if time.monotonic() >= state["deadline_monotonic"]:
                         raise TimeoutError("La extracción superó el tiempo límite acotado.")
-                    text = page.get_text("text") or ""
+                    text = page.get_text("text", sort=True) or ""
                     model_input, table_rows = _format_page_input(page, text)
                     was_in_evaluation = in_evaluation
                     evaluation_text, in_evaluation = _evaluation_spans(
@@ -714,6 +720,7 @@ class SyllabusExtractionPipeline:
                             "due_time": item.due_time.strip()
                             if item.due_time
                             else None,
+                            "extracted_end_time": item.extracted_end_time.strip() if item.extracted_end_time else None,
                             "weight_percentage": item.weight_percentage,
                             "description": item.description.strip()
                             if item.description
@@ -782,6 +789,7 @@ class SyllabusExtractionPipeline:
                     "activity_type": raw["activity_type"],
                     "due_date": due_date,
                     "due_time": raw.get("due_time") if due_date else None,
+                    "extracted_end_time": raw.get("extracted_end_time") if due_date and evidence_valid and raw.get("extracted_end_time") and raw["extracted_end_time"] in quote else None,
                     "weight_percentage": None if conditional_weight else raw.get("weight_percentage"),
                     "description": raw.get("description"),
                     "source_page": page_num,

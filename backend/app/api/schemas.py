@@ -155,6 +155,8 @@ class ActivityResponse(BaseModel):
     activity_type: str
     due_date: date | None = None
     due_time: str | None = None
+    extracted_end_time: str | None = None
+    exam_end_at: datetime | None = None
     weight_percentage: float | None = None
     description: str | None = None
     estimated_minutes: int | None = None
@@ -223,6 +225,8 @@ class ActivityReviewRequest(BaseModel):
     clear_estimated_minutes: bool = False
     due_at: datetime | None = None
     clear_due_at: bool = False
+    exam_end_at: datetime | None = None
+    clear_exam_end_at: bool = False
 
 
 class AvailabilityIntervalRequest(BaseModel):
@@ -315,6 +319,7 @@ class PlannedActivityResponse(BaseModel):
     completed_minutes: int = 0
     course_code: str | None = None
     course_name: str | None = None
+    exam_end_at: datetime | None = None
 
 
 class StudyPlanResponse(BaseModel):

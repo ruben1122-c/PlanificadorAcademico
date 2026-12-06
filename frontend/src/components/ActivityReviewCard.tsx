@@ -80,6 +80,7 @@ export function ActivityReviewCard({
   const [editEstimatedMinutes, setEditEstimatedMinutes] = useState("");
   const [editDueDate, setEditDueDate] = useState("");
   const [editDueTime, setEditDueTime] = useState("");
+  const [editEndTime, setEditEndTime] = useState("");
   const [showTime, setShowTime] = useState(false);
   const [editNotes, setEditNotes] = useState("");
   const [attemptedSave, setAttemptedSave] = useState(false);
@@ -94,10 +95,14 @@ export function ActivityReviewCard({
   const parsedDueAt = editDueDate
     ? toIsoWithLocalOffset(`${editDueDate}T${editDueTime || "23:59"}`)
     : null;
+  const parsedEndAt = editType === "exam" && editDueDate && editEndTime
+    ? toIsoWithLocalOffset(`${editDueDate}T${editEndTime}`) : null;
   const minutes = Number(editEstimatedMinutes);
   const weight = editWeight.trim() === "" ? null : Number(editWeight);
   const fieldErrors = {
     date: parsedDueAt ? null : "Selecciona una fecha.",
+    endTime: editType === "exam" && editEndTime && (!editDueTime || !parsedEndAt || !parsedDueAt || Date.parse(parsedEndAt) <= Date.parse(parsedDueAt))
+      ? "Indica una hora de inicio y una hora de fin posterior el mismo día." : null,
     minutes: !editEstimatedMinutes.trim()
       ? "Indica los minutos de estudio."
       : Number.isInteger(minutes) && minutes >= 1 && minutes <= 10080
@@ -131,6 +136,8 @@ export function ActivityReviewCard({
       : extractedTime ?? "";
     setEditDueDate(confirmedDay || act.due_date || "");
     setEditDueTime(time);
+    const savedEnd = toDateTimeLocalValue(act.exam_end_at).split("T")[1];
+    setEditEndTime(savedEnd || act.extracted_end_time?.match(/^([01]\d|2[0-3]):[0-5]\d/)?.[0] || "");
     setShowTime(Boolean(time));
     setEditNotes(act.review_notes ?? "");
     onStartEdit();
@@ -156,6 +163,8 @@ export function ActivityReviewCard({
         clear_weight: weight === null,
         estimated_minutes: minutes,
         due_at: parsedDueAt,
+        exam_end_at: parsedEndAt,
+        clear_exam_end_at: !parsedEndAt,
         review_notes: editNotes.trim() || null,
       });
     } catch (error) {
@@ -201,6 +210,9 @@ export function ActivityReviewCard({
               ? `${extractedDate[3]}/${extractedDate[2]}/${extractedDate[1]}${extractedTime ? `, ${extractedTime}` : ""} · Pendiente de confirmar`
               : "Por definir"}
         </span>
+        {act.activity_type === "exam" && <span><strong>Fin del examen:</strong>{" "}
+          {act.exam_end_at ? new Date(act.exam_end_at).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })
+            : "Por confirmar; no se puede reservar el horario completo"}</span>}
         <span>
           <strong>Ponderación:</strong>{" "}
           {act.weight_percentage !== null ? `${act.weight_percentage}%` : "N/A"}
@@ -320,6 +332,14 @@ export function ActivityReviewCard({
               Si no indicas una hora, el plan usa el final del día.
             </small>
           </div>
+          {editType === "exam" && <div className="form-field">
+            <label className="form-label" htmlFor={`edit-end-time-${act.id}`}>Hora de fin del examen (opcional)</label>
+            <input id={`edit-end-time-${act.id}`} name="endTime" className="form-input" type="time"
+              value={editEndTime} onChange={(event) => setEditEndTime(event.target.value)}
+              aria-invalid={attemptedSave && Boolean(fieldErrors.endTime)} />
+            {attemptedSave && fieldErrors.endTime && <small className="activity-field-error">{fieldErrors.endTime}</small>}
+            <small className="form-help">Sirve para reservar el examen; es diferente del tiempo estimado de estudio. Si no la conoces, déjala vacía.</small>
+          </div>}
 
           <div className="form-grid-2">
             <div className="form-field">

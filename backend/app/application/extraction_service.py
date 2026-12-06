@@ -267,6 +267,8 @@ class ExtractionService:
         clear_estimated_minutes: bool = False,
         due_at: datetime | None = None,
         clear_due_at: bool = False,
+        exam_end_at: datetime | None = None,
+        clear_exam_end_at: bool = False,
     ) -> ExtractedActivity:
         """Validate review payload and update an owner-scoped extracted activity."""
         normalized_status = review_status.strip().lower()
@@ -298,6 +300,13 @@ class ExtractionService:
         if existing is None:
             raise ActivityNotFoundError("Actividad no encontrada.")
 
+        if exam_end_at is not None and exam_end_at.utcoffset() is None:
+            raise ValidationError("La hora de fin requiere zona horaria.")
+        final_start = None if clear_due_at else (due_at or existing.due_at)
+        final_end = None if clear_exam_end_at else (exam_end_at or getattr(existing, "exam_end_at", None))
+        if final_end is not None and (final_start is None or final_end <= final_start):
+            raise ValidationError("La hora de fin debe ser posterior al inicio del examen.")
+
         updated = self._extraction_repository.update_activity_review_for_owner(
             activity_id=activity_id,
             owner_id=owner_id,
@@ -315,6 +324,8 @@ class ExtractionService:
             clear_estimated_minutes=clear_estimated_minutes,
             due_at=due_at,
             clear_due_at=clear_due_at,
+            exam_end_at=exam_end_at,
+            clear_exam_end_at=clear_exam_end_at,
         )
         if updated is None:
             raise ActivityNotFoundError("Actividad no encontrada.")

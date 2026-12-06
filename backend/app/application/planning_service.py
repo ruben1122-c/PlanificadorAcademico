@@ -183,7 +183,8 @@ class PlanningService:
                             completed_minutes.get(block.activity_id, 0) + block.duration_minutes
                         )
                         completed_windows.append(StudyWindow(start=block.start_at, end=block.end_at))
-            availability_windows = remaining_study_windows(availability_windows, horizon, completed_windows)
+            exam_windows = list(self._planning_repository.list_exam_windows_for_owner(owner_id))
+            availability_windows = remaining_study_windows(availability_windows, horizon, completed_windows + exam_windows)
             stage_timings["load_inputs_ms"] = round((time.monotonic() - t0) * 1000, 2)
 
             planning_activities: list[PlanningActivity] = []
@@ -214,6 +215,7 @@ class PlanningService:
                         "review_status": act.review_status,
                         "estimated_minutes": act.estimated_minutes,
                         "due_at": act.due_at.isoformat(),
+                        "exam_end_at": act.exam_end_at.isoformat() if getattr(act, "exam_end_at", None) else None,
                     }
                 )
 

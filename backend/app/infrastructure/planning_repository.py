@@ -47,7 +47,7 @@ _PLANNING_EXECUTION_COLUMNS = (
 
 _ACTIVITY_COLUMNS = (
     "id, owner_id, course_id, document_id, execution_id, title, activity_type, "
-    "due_date, due_time, weight_percentage, description, estimated_minutes, due_at, "
+    "due_date, due_time, extracted_end_time, exam_end_at, weight_percentage, description, estimated_minutes, due_at, "
     "source_page, evidence_quote, evidence_valid, confidence, review_status, "
     "review_notes, reviewed_at, created_at, updated_at"
 )
@@ -269,6 +269,20 @@ class PostgresPlanningRepository:
                 return [self._row_to_block(row) for row in cur.fetchall()]
         except psycopg.Error as exc:
             raise ExternalServiceError("No se pudo consultar tu progreso.") from exc
+
+    def list_exam_windows_for_owner(self, owner_id: UUID) -> list[StudyWindow]:
+        query = f"""
+            SELECT a.due_at, a.exam_end_at FROM public.activities a
+            WHERE a.owner_id = %s AND {CURRENT_SYLLABUS_RESULTS}
+              AND a.review_status IN ('approved', 'edited') AND a.activity_type = 'exam'
+              AND a.due_at IS NOT NULL AND a.exam_end_at > a.due_at
+        """
+        try:
+            with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
+                cur.execute(query, (owner_id,))
+                return [StudyWindow(row["due_at"], row["exam_end_at"]) for row in cur.fetchall()]
+        except psycopg.Error as exc:
+            raise ExternalServiceError("No se pudieron consultar los horarios de exámenes.") from exc
 
     def list_global_activities(self, owner_id: UUID, horizon_start: datetime) -> list[ExtractedActivity]:
         query = f"""
@@ -768,7 +782,7 @@ class PostgresPlanningRepository:
                             raise ValidationError("Las actividades o el sílabo cambiaron. Vuelve a generar el cronograma.")
                         if activity_ids:
                             cur.execute(f"""
-                                SELECT a.id, a.due_at, a.estimated_minutes, a.review_status, a.title, a.course_id
+                                SELECT a.id, a.due_at, a.exam_end_at, a.estimated_minutes, a.review_status, a.title, a.course_id
                                 FROM public.activities a
                                 WHERE a.owner_id = %s AND a.id = ANY(%s) AND {CURRENT_SYLLABUS_RESULTS}
                                 ORDER BY a.id FOR UPDATE
@@ -778,6 +792,7 @@ class PostgresPlanningRepository:
                                 row = current.get(item["id"])
                                 if (not row or str(row["course_id"]) != item["course_id"]
                                     or row["due_at"] != datetime.fromisoformat(item["due_at"])
+                                    or row["exam_end_at"] != (datetime.fromisoformat(item["exam_end_at"]) if item.get("exam_end_at") else None)
                                     or row["estimated_minutes"] != item["estimated_minutes"]
                                     or row["review_status"] != item["review_status"]
                                     or row["title"] != item["title"]):
@@ -1082,6 +1097,7 @@ class PostgresPlanningRepository:
                     completed_minutes=completed_minutes.get(UUID(item["id"]), 0),
                     course_code=item.get("course_code"),
                     course_name=item.get("course_name"),
+                    exam_end_at=datetime.fromisoformat(item["exam_end_at"]) if item.get("exam_end_at") else None,
                 )
                 for item in plan_row["activities_snapshot"]
                 if {"id", "title", "due_at", "estimated_minutes"} <= item.keys()

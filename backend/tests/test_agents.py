@@ -40,6 +40,18 @@ class PrincipalTest(unittest.TestCase):
 
 
 class DocumentalTest(unittest.TestCase):
+    def test_exam_end_requires_literal_evidence(self):
+        quote = "Examen final. Fecha 12/12/2026 a las 13:00. Fin: 14:30 (prueba)."
+        raw = {"source_page": 1, "title": "Examen final", "activity_type": "exam",
+               "evidence_quote": quote, "due_date": datetime(2026, 12, 12).date(),
+               "due_time": "13:00", "extracted_end_time": "14:30", "confidence": 0.9}
+        state = {"pages": [{"page_number": 1, "text": quote}], "raw_extractions": [raw], "conflicts": []}
+        result = SyllabusExtractionPipeline._validate_evidence(state)
+        self.assertEqual(result["validated_activities"][0]["extracted_end_time"], "14:30")
+        raw["extracted_end_time"] = "15:30"
+        result = SyllabusExtractionPipeline._validate_evidence(state)
+        self.assertIsNone(result["validated_activities"][0]["extracted_end_time"])
+
     def test_conditional_weight_is_not_treated_as_fixed(self):
         quote = "Laboratorio 01. Aporte condicionado a la selección de notas."
         result = SyllabusExtractionPipeline._validate_evidence({
