@@ -98,7 +98,7 @@ def allocate_study_time(
     windows.sort(key=lambda window: window.start)
     merged: list[StudyWindow] = []
     for window in windows:
-        if merged and window.start <= merged[-1].end:
+        if merged and window.start < merged[-1].end:
             previous = merged.pop()
             merged.append(StudyWindow(previous.start, max(previous.end, window.end)))
         else:

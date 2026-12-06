@@ -380,7 +380,7 @@ class PlannerTest(unittest.TestCase):
             backup.invoke.assert_called_once()
             self.assertEqual(primary.invoke.call_args, backup.invoke.call_args)
 
-    def test_planner_reports_failure_when_both_providers_fail(self):
+    def test_planner_uses_local_allocation_when_both_providers_fail(self):
         start = datetime(2026, 12, 15, 14, tzinfo=timezone.utc)
         slot = StudyWindow(start, start + timedelta(hours=1))
         item = PlanningActivity(uuid4(), slot.end, 60)
@@ -389,10 +389,47 @@ class PlannerTest(unittest.TestCase):
         ) as openai:
             groq.return_value.with_structured_output.return_value.invoke.side_effect = RuntimeError("failed")
             openai.return_value.with_structured_output.return_value.invoke.side_effect = RuntimeError("failed")
-            with self.assertRaises(ExternalServiceError):
-                StudyPlanningPipeline(
-                    "test", "test", fallback=LLMConfig("openai", "test", "gpt-5-mini")
-                ).run(activities=[item], availability=[slot], horizon=slot)
+            result = StudyPlanningPipeline(
+                "test", "test", fallback=LLMConfig("openai", "test", "gpt-5-mini")
+            ).run(activities=[item], availability=[slot], horizon=slot)
+            self.assertEqual(len(result["accepted_blocks"]), 1)
+            self.assertFalse(result["pending"])
+            self.assertIn("local", result["planner_summary"])
+
+    def test_weekly_batches_track_remaining_and_skip_empty_weeks(self):
+        start = datetime(2026, 12, 7, 14, tzinfo=timezone.utc)
+        slots = [StudyWindow(start, start + timedelta(hours=1)),
+                 StudyWindow(start + timedelta(days=14), start + timedelta(days=14, hours=1)),
+                 StudyWindow(start + timedelta(days=21), start + timedelta(days=21, hours=1))]
+        item = PlanningActivity(uuid4(), start + timedelta(days=30), 120)
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
+            model = groq.return_value.with_structured_output.return_value
+            model.invoke.return_value = StudyPlanOutput(summary="Plan", blocks=[])
+            result = StudyPlanningPipeline("test", "test").run(
+                activities=[item], availability=slots,
+                horizon=StudyWindow(start, start + timedelta(days=31)),
+            )
+            self.assertEqual(model.invoke.call_count, 2)
+            self.assertEqual(len(result["accepted_blocks"]), 2)
+            self.assertFalse(result["pending"])
+            self.assertIn("estimated_minutes=120", model.invoke.call_args_list[0].args[0][1].content)
+            self.assertIn("estimated_minutes=60", model.invoke.call_args_list[1].args[0][1].content)
+
+    def test_week_boundary_and_expired_activity_remain_valid(self):
+        start = datetime(2026, 12, 13, 23, 30, tzinfo=timezone.utc)
+        slot = StudyWindow(start, start + timedelta(hours=2))
+        expired = PlanningActivity(uuid4(), start, 60)
+        future = PlanningActivity(uuid4(), slot.end, 120)
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
+            groq.return_value.with_structured_output.return_value.invoke.return_value = StudyPlanOutput(
+                summary="", blocks=[]
+            )
+            result = StudyPlanningPipeline("test", "test").run(
+                activities=[expired, future], availability=[slot], horizon=slot
+            )
+        self.assertEqual(sum((block.window.end - block.window.start).total_seconds()
+                             for block in result["accepted_blocks"]), 7200)
+        self.assertEqual(result["pending"], {expired.activity_id: "INSUFFICIENT_AVAILABILITY"})
 
     def test_graph_validates_provider_blocks(self):
         start = datetime(2026, 12, 15, 14, tzinfo=timezone.utc)

@@ -1,5 +1,6 @@
 import logging
-from datetime import datetime
+import time
+from datetime import datetime, timedelta, timezone
 from typing import Any, TypedDict
 from uuid import UUID
 
@@ -19,6 +20,8 @@ from app.infrastructure.chat_model import build_chat_model
 from app.infrastructure.config import LLMConfig
 
 logger = logging.getLogger(__name__)
+PLANNER_AI_BUDGET_SECONDS = 40
+MAX_ACTIVITIES_PER_BATCH = 30
 
 _PLANNER_SYSTEM_PROMPT = (
     "Eres un subagente planificador académico experto. "
@@ -78,7 +81,7 @@ class StudyPlanningPipeline:
             model_name,
             temperature=0.0,
             timeout=15,
-            max_retries=1,
+            max_retries=0,
         )
         self._structured_llm = llm.with_structured_output(
             StudyPlanOutput, method="json_schema"
@@ -87,7 +90,7 @@ class StudyPlanningPipeline:
         if provider == "groq" and fallback is not None:
             self._fallback_llm = build_chat_model(
                 fallback.provider, fallback.api_key, fallback.model,
-                temperature=0.0, timeout=15, max_retries=1,
+                temperature=0.0, timeout=15, max_retries=0,
             ).with_structured_output(StudyPlanOutput, method="json_schema")
         self._graph = self._build_graph()
 
@@ -201,20 +204,67 @@ class StudyPlanningPipeline:
         availability: list[StudyWindow],
         horizon: StudyWindow,
     ) -> dict[str, Any]:
-        """Execute the LangGraph + Groq planner and deterministic validation."""
-        initial_state: PlanningGraphState = {
-            "activities": activities,
-            "availability": availability,
-            "horizon": horizon,
-            "proposed_blocks": [],
-            "accepted_blocks": [],
-            "pending": {},
-            "planner_summary": None,
-        }
-        final_state = self._graph.invoke(initial_state)
+        """Plan in bounded weekly batches, retaining remaining minutes between batches."""
+        weeks: dict[datetime, list[StudyWindow]] = {}
+        for slot in availability:
+            cursor, end = max(slot.start, horizon.start), min(slot.end, horizon.end)
+            while cursor < end:
+                utc_cursor = cursor.astimezone(timezone.utc)
+                monday = (utc_cursor - timedelta(days=utc_cursor.weekday())).replace(
+                    hour=0, minute=0, second=0, microsecond=0
+                )
+                boundary = monday + timedelta(days=7)
+                segment_end = min(end, boundary)
+                weeks.setdefault(monday, []).append(StudyWindow(cursor, segment_end))
+                cursor = segment_end
+
+        remaining = {activity.activity_id: activity.estimated_minutes for activity in activities}
+        all_blocks: list[StudyBlock] = []
+        local_used = False
+        ai_available = True
+        started = time.monotonic()
+        for week, slots in sorted(weeks.items()):
+            candidates = [
+                PlanningActivity(item.activity_id, item.due_at, remaining[item.activity_id])
+                for item in sorted(activities, key=lambda item: (item.due_at, str(item.activity_id)))
+                if remaining[item.activity_id] > 0 and item.due_at > min(slot.start for slot in slots)
+            ]
+            if not candidates:
+                continue
+            weekly_horizon = StudyWindow(max(horizon.start, week), min(horizon.end, week + timedelta(days=7)))
+            batch = candidates[:MAX_ACTIVITIES_PER_BATCH]
+            blocks: list[StudyBlock] = []
+            if ai_available and time.monotonic() - started < PLANNER_AI_BUDGET_SECONDS:
+                try:
+                    state: PlanningGraphState = {
+                        "activities": batch, "availability": slots, "horizon": weekly_horizon,
+                        "proposed_blocks": [], "accepted_blocks": [], "pending": {}, "planner_summary": None,
+                    }
+                    blocks = self._graph.invoke(state).get("accepted_blocks", [])
+                except ExternalServiceError:
+                    logger.warning("Planning providers unavailable; using local allocation for remaining weeks")
+                    ai_available = False
+
+            # Compare against a complete local allocation, including activities beyond the AI batch.
+            local_blocks, _ = allocate_study_time(candidates, slots, weekly_horizon)
+            if sum((b.window.end - b.window.start).total_seconds() for b in local_blocks) > sum(
+                (b.window.end - b.window.start).total_seconds() for b in blocks
+            ):
+                blocks = local_blocks
+                local_used = True
+            all_blocks.extend(blocks)
+            for block in blocks:
+                remaining[block.activity_id] -= (block.window.end - block.window.start).total_seconds() / 60
+            if not any(value > 0 for value in remaining.values()):
+                break
+
+        accepted, pending = validate_study_plan(activities, availability, horizon, all_blocks)
         return {
-            "accepted_blocks": final_state.get("accepted_blocks", []),
-            "pending": final_state.get("pending", {}),
-            "planner_summary": final_state.get("planner_summary"),
+            "accepted_blocks": accepted,
+            "pending": pending,
+            "planner_summary": (
+                "Se utilizó distribución local para completar parte del cronograma."
+                if local_used else "Cronograma distribuido por semanas."
+            ),
             "model_name": self._model_name,
         }
