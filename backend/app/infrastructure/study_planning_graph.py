@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from typing import Any, TypedDict
 from uuid import UUID
@@ -15,6 +16,9 @@ from app.domain.planning_rules import (
     validate_study_plan,
 )
 from app.infrastructure.chat_model import build_chat_model
+from app.infrastructure.config import LLMConfig
+
+logger = logging.getLogger(__name__)
 
 _PLANNER_SYSTEM_PROMPT = (
     "Eres un subagente planificador académico experto. "
@@ -64,7 +68,8 @@ class StudyPlanningPipeline:
     """LangGraph workflow orchestrating Groq structured planning and deterministic validation."""
 
     def __init__(
-        self, groq_api_key: str, model_name: str, provider: str = "groq"
+        self, groq_api_key: str, model_name: str, provider: str = "groq",
+        fallback: LLMConfig | None = None,
     ) -> None:
         self._model_name = model_name
         llm = build_chat_model(
@@ -78,6 +83,12 @@ class StudyPlanningPipeline:
         self._structured_llm = llm.with_structured_output(
             StudyPlanOutput, method="json_schema"
         )
+        self._fallback_llm = None
+        if provider == "groq" and fallback is not None:
+            self._fallback_llm = build_chat_model(
+                fallback.provider, fallback.api_key, fallback.model,
+                temperature=0.0, timeout=15, max_retries=1,
+            ).with_structured_output(StudyPlanOutput, method="json_schema")
         self._graph = self._build_graph()
 
     def _build_graph(self) -> Any:
@@ -120,17 +131,21 @@ class StudyPlanningPipeline:
             f"Actividades a planificar:\n" + "\n".join(activity_lines)
         )
 
+        messages = [SystemMessage(content=_PLANNER_SYSTEM_PROMPT), HumanMessage(content=user_prompt)]
         try:
-            result = self._structured_llm.invoke(
-                [
-                    SystemMessage(content=_PLANNER_SYSTEM_PROMPT),
-                    HumanMessage(content=user_prompt),
-                ]
-            )
+            result = self._structured_llm.invoke(messages)
         except Exception as exc:
-            raise ExternalServiceError(
-                "Error al invocar el subagente Planificador Groq."
-            ) from exc
+            if self._fallback_llm is None:
+                raise ExternalServiceError("Error al invocar el subagente planificador.") from exc
+            logger.warning(
+                "Planning provider failed (%s, HTTP status=%s); trying OpenAI fallback",
+                type(exc).__name__, getattr(exc, "status_code", None),
+            )
+            try:
+                result = self._fallback_llm.invoke(messages)
+            except Exception as fallback_exc:
+                logger.warning("OpenAI planning fallback failed (%s)", type(fallback_exc).__name__)
+                raise ExternalServiceError("No se pudo generar el cronograma con los proveedores disponibles.") from fallback_exc
 
         proposed_blocks: list[StudyBlock] = []
         if isinstance(result, StudyPlanOutput):

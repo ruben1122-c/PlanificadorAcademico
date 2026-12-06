@@ -353,6 +353,47 @@ class DocumentalTest(unittest.TestCase):
 
 
 class PlannerTest(unittest.TestCase):
+    def test_planner_uses_openai_after_groq_413_and_validates_blocks(self):
+        start = datetime(2026, 12, 15, 14, tzinfo=timezone.utc)
+        end = start + timedelta(hours=1)
+        item = PlanningActivity(uuid4(), end, 60)
+        slot = StudyWindow(start, end)
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq, patch(
+            "app.infrastructure.chat_model.ChatOpenAI"
+        ) as openai:
+            primary = groq.return_value.with_structured_output.return_value
+            backup = openai.return_value.with_structured_output.return_value
+            primary.invoke.side_effect = httpx.HTTPStatusError(
+                "payload too large", request=httpx.Request("POST", "https://example.test"),
+                response=httpx.Response(413),
+            )
+            backup.invoke.return_value = StudyPlanOutput(summary="Plan", blocks=[
+                ProposedBlockSchema(activity_id=str(item.activity_id),
+                                    start_at=start.isoformat(), end_at=end.isoformat()),
+            ])
+            result = StudyPlanningPipeline(
+                "test", "test", fallback=LLMConfig("openai", "test", "gpt-5-mini")
+            ).run(activities=[item], availability=[slot], horizon=slot)
+            self.assertEqual(len(result["accepted_blocks"]), 1)
+            self.assertFalse(result["pending"])
+            primary.invoke.assert_called_once()
+            backup.invoke.assert_called_once()
+            self.assertEqual(primary.invoke.call_args, backup.invoke.call_args)
+
+    def test_planner_reports_failure_when_both_providers_fail(self):
+        start = datetime(2026, 12, 15, 14, tzinfo=timezone.utc)
+        slot = StudyWindow(start, start + timedelta(hours=1))
+        item = PlanningActivity(uuid4(), slot.end, 60)
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq, patch(
+            "app.infrastructure.chat_model.ChatOpenAI"
+        ) as openai:
+            groq.return_value.with_structured_output.return_value.invoke.side_effect = RuntimeError("failed")
+            openai.return_value.with_structured_output.return_value.invoke.side_effect = RuntimeError("failed")
+            with self.assertRaises(ExternalServiceError):
+                StudyPlanningPipeline(
+                    "test", "test", fallback=LLMConfig("openai", "test", "gpt-5-mini")
+                ).run(activities=[item], availability=[slot], horizon=slot)
+
     def test_graph_validates_provider_blocks(self):
         start = datetime(2026, 12, 15, 14, tzinfo=timezone.utc)
         end = start + timedelta(hours=1)

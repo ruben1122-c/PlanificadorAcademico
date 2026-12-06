@@ -102,6 +102,7 @@ def get_planning_service() -> PlanningService:
         groq_api_key=llm_config.api_key,
         model_name=llm_config.model,
         provider=llm_config.provider,
+        fallback=get_openai_config() if llm_config.provider == "groq" else None,
     )
     return PlanningService(
         planning_repository=PostgresPlanningRepository(database_url=database_url),
