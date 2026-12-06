@@ -17,7 +17,7 @@ class CourseService:
         code: str,
         name: str,
         term: str | None = None,
-        credits: int | None = None,
+        credits: float | None = None,
         description: str | None = None,
     ) -> Course:
         """Validate input and create a course owned by the authenticated user."""

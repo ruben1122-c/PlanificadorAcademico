@@ -32,7 +32,7 @@ class Course:
     code: str
     name: str
     term: str | None
-    credits: int | None
+    credits: float | None
     description: str | None
     created_at: datetime
     updated_at: datetime

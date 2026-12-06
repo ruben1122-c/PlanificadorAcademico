@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import uuid4
 
 import httpx
@@ -16,6 +17,41 @@ from app.main import app
 
 
 class CourseAccessTest(unittest.TestCase):
+    def test_course_api_accepts_and_returns_decimal_credits(self):
+        user = AuthenticatedUser(uuid4(), "student@example.com")
+        now = datetime.now(timezone.utc)
+        repository = MagicMock()
+
+        class Auth:
+            def get_current_user(self, token):
+                return user
+
+        def create(**kwargs):
+            return Course(uuid4(), user.id, kwargs["code"], kwargs["name"], kwargs["term"],
+                          kwargs["credits"], None, now, now)
+
+        repository.create.side_effect = create
+        repository.list_by_owner.return_value = [
+            Course(uuid4(), user.id, "IF0704", "Base de Datos II", "2026-2",
+                   Decimal("2.5"), None, now, now)
+        ]
+        app.dependency_overrides[get_auth_service] = Auth
+        app.dependency_overrides[get_course_service] = lambda: CourseService(repository)
+        self.addCleanup(app.dependency_overrides.clear)
+        headers = {"Authorization": "Bearer test-token"}
+        with TestClient(app) as client:
+            response = client.post("/api/v1/courses", headers=headers, json={
+                "code": "IF0701", "name": "Simulación de Sistemas", "term": "2026-2", "credits": 3.5,
+            })
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(response.json()["credits"], 3.5)
+            self.assertEqual(client.get("/api/v1/courses", headers=headers).json()[0]["credits"], 2.5)
+            invalid = client.post("/api/v1/courses", headers=headers, json={
+                "code": "X", "name": "Curso", "credits": 3.55,
+            })
+            self.assertEqual(invalid.status_code, 422)
+        repository.create.assert_called_once()
+
     def test_planning_endpoint_rejects_run_without_availability_before_enqueue(self):
         user = AuthenticatedUser(uuid4(), "student@example.com")
         course_id = uuid4()

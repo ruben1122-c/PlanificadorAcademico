@@ -45,7 +45,7 @@ class CourseRepository(Protocol):
         code: str,
         name: str,
         term: str | None,
-        credits: int | None,
+        credits: float | None,
         description: str | None,
     ) -> Course:
         """Persist a new course for the given owner."""

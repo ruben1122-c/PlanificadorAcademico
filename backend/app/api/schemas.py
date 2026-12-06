@@ -46,7 +46,7 @@ class CourseCreateRequest(BaseModel):
     code: str = Field(min_length=1, max_length=32)
     name: str = Field(min_length=1, max_length=200)
     term: str | None = Field(default=None, max_length=64)
-    credits: int | None = Field(default=None, ge=0, le=30)
+    credits: float | None = Field(default=None, ge=0, le=30, multiple_of=0.1, allow_inf_nan=False)
     description: str | None = Field(default=None, max_length=1000)
 
 
@@ -60,7 +60,7 @@ class CourseResponse(BaseModel):
     code: str
     name: str
     term: str | None = None
-    credits: int | None = None
+    credits: float | None = None
     description: str | None = None
     created_at: datetime
     updated_at: datetime

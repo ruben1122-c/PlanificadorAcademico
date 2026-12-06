@@ -54,7 +54,7 @@ class PostgresCourseRepository:
             code=row["code"],
             name=row["name"],
             term=row["term"],
-            credits=row["credits"],
+            credits=float(row["credits"]) if row["credits"] is not None else None,
             description=row["description"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
@@ -66,7 +66,7 @@ class PostgresCourseRepository:
         code: str,
         name: str,
         term: str | None,
-        credits: int | None,
+        credits: float | None,
         description: str | None,
     ) -> Course:
         """Insert a new course for owner_id using a parameterized query."""

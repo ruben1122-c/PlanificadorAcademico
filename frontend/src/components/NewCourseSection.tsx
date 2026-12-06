@@ -27,7 +27,7 @@ export function NewCourseSection({
     setError(null);
 
     const parsedCredits =
-      credits.trim() === "" ? null : Number.parseInt(credits, 10);
+      credits.trim() === "" ? null : Number(credits);
 
     try {
       const created = await createCourse(token, {
@@ -117,6 +117,7 @@ export function NewCourseSection({
               id="new-course-credits"
               className="form-input"
               type="number"
+              step="0.1"
               min={0}
               max={30}
               value={credits}
