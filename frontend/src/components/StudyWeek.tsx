@@ -55,7 +55,7 @@ export function StudyWeekDays({ week, selectedDay, onDayChange, daySummary, disa
               onClick={() => onDayChange(date)}>
               <span>{shortDay.format(date)}</span>
               <strong>{date.getDate()}</strong>
-              <span className="study-week-count" aria-hidden="true">{summary.count || "·"}</span>
+              <span className="study-week-count" aria-hidden="true">{showSummary ? summary.label : summary.count || "·"}</span>
             </button>
           );
         })}

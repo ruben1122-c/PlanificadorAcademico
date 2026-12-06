@@ -42,6 +42,20 @@
   margin-bottom: 0.75rem;
 }
 
+.calendar-selected-day {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.calendar-selected-day h5 {
+  margin: 0 0 0.75rem;
+  color: var(--bg-navy);
+  font-size: 1rem;
+}
+
 .calendar-period-label {
   font-family: var(--font-display);
   color: var(--bg-navy);

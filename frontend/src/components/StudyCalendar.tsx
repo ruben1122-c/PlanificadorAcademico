@@ -141,7 +141,7 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
     return { day, entries: entriesForDay(plan, day) };
   }) : [];
   const agenda = weekEntries.filter(({ entries }) => entries.length > 0);
-  const dayEntries = view === "day" ? entriesForDay(plan, date) : [];
+  const dayEntries = entriesForDay(plan, date);
   const todayEntries = entriesForDay(plan, today);
   const todayStudyEntries = todayEntries.filter((entry) => entry.kind === "study");
   const activityById = new Map((plan?.activities ?? []).map((activity) => [activity.id, activity]));
@@ -316,7 +316,8 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
                     aria-current={localDateValue(day) === todayValue ? "date" : undefined}
                     data-selected={localDateValue(day) === dateValue ? "true" : undefined}
                     aria-label={`${localDayFormat.format(day)}${summary ? `, ${summary}` : ""}`}
-                    onClick={() => openDay(day)}>
+                    aria-pressed={localDateValue(day) === dateValue}
+                    onClick={() => setDate(day)}>
                     <span className="calendar-day-top">
                       <span className="calendar-day-number">{day.getDate()}</span>
                       <span className="calendar-counts" aria-hidden="true">
@@ -331,7 +332,7 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
                             {entry.title}
                           </span>
                         ))}
-                        {entries.length > 2 && <span className="calendar-preview-more">+${entries.length - 2} más</span>}
+                        {entries.length > 2 && <span className="calendar-preview-more">+{entries.length - 2} más</span>}
                       </span>
                     )}
                   </button>
@@ -342,6 +343,11 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
               <span><i className="calendar-count--study" /> Bloques de estudio</span>
               <span><i className="calendar-count--deadline" /> Fechas de evaluación</span>
             </div>
+            <section className="calendar-agenda-day calendar-selected-day" aria-live="polite">
+              <h5>{localDayFormat.format(date)}</h5>
+              {dayEntries.length > 0 ? <CalendarEntries entries={dayEntries} {...completion} />
+                : <p className="calendar-message">Este día no tiene bloques ni evaluaciones.</p>}
+            </section>
           </>}
         </section>
       )}
@@ -363,7 +369,7 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
                 <strong>{item.course_code ? `${item.course_code} · ` : ""}{activity?.title ?? item.activity_title ?? "Actividad sin título"}</strong>
                 <span className="badge badge--warning">
                   {item.reason === "INSUFFICIENT_AVAILABILITY" && remaining
-                    ? `Faltan ${remaining} min por programar para ${activity?.title ?? item.activity_title ?? "esta actividad"}`
+                    ? `Faltan ${formatDuration(remaining)} por programar antes de la evaluación`
                     : item.reason === "INSUFFICIENT_AVAILABILITY" ? "Disponibilidad insuficiente" : item.reason}
                 </span>
               </li>

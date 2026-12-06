@@ -305,6 +305,11 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
   }
 
   const sorted = [...(windows ?? [])].sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
+  const totalMinutes = sorted.reduce((sum, window) =>
+    sum + (Date.parse(window.end_at) - Date.parse(window.start_at)) / 60_000, 0);
+  const lastEnd = sorted.length ? new Date(Math.max(...sorted.map((window) => Date.parse(window.end_at)))) : null;
+  const firstStart = sorted.length ? new Date(sorted[0].start_at) : null;
+  const savedDates = new Set(sorted.map((window) => localDateValue(new Date(window.start_at)))).size;
   const selectedDate = localDateFromValue(draft.day || localDateValue(new Date()));
   const week = weekStart(selectedDate);
   const selectedWindows = dayWindows(sorted, selectedDate);
@@ -320,11 +325,9 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
   const requirements = [...(studyRequirements.requirements ?? [])].sort(
     (a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt),
   );
-  const firstDeadline = requirements.length ? new Date(requirements[0].dueAt) : null;
-  const periodStart = firstDeadline ? shiftLocalDay(firstDeadline, -7).getTime() : 0;
   let remainingWindows: { start: number; end: number }[] = [];
   for (const window of sorted) {
-    const start = Math.max(Date.parse(window.start_at), periodStart);
+    const start = Date.parse(window.start_at);
     const end = Date.parse(window.end_at);
     if (end <= start) continue;
     const previous = remainingWindows[remainingWindows.length - 1];
@@ -394,23 +397,12 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
             : requirements.length === 0 ? <p>Confirma actividades con fecha y estimación para calcular el tiempo necesario.</p>
               : missingMinutes > 0 ? <div>
                 <p><strong>Faltan {formatDuration(missingMinutes)} antes de las evaluaciones.</strong> Agrega o edita horarios para disponer de más tiempo.</p>
-                <p>Se consideran los horarios guardados desde el {new Date(periodStart).toLocaleDateString("es-PE")} y las actividades confirmadas con estimación.</p>
+                <p>Estimación basada en todas tus franjas guardadas, las actividades confirmadas y el estudio completado.</p>
                 <details><summary>Ver actividades con tiempo pendiente</summary>
                   <ul>{missingRequirements.map((item) => <li key={item.id}>{item.course} · {item.title}: faltan {formatDuration(item.missing)} antes del {new Date(item.dueAt).toLocaleDateString("es-PE")}</li>)}</ul>
                 </details>
-              </div> : <p>Hay tiempo suficiente para las actividades confirmadas antes de sus fechas de evaluación.</p>}
+              </div> : <p>Tienes disponibilidad suficiente para tus actividades confirmadas.</p>}
         </div>
-        {suggestedPeriod.loading && <p role="status">Consultando fechas de las evaluaciones…</p>}
-        {suggestedPeriod.error && <p role="status">No se pudieron consultar las fechas sugeridas. Puedes elegir una fecha manualmente.</p>}
-        {!suggestedPeriod.loading && !suggestedPeriod.error && !suggestedPeriod.suggestion &&
-          <p className="card-subtitle">Para sugerir un período, confirma actividades con fecha y estimación en el curso activo.</p>}
-        {suggestedPeriod.suggestion && <div className="study-period-check availability-suggestion">
-          <p>Inicio sugerido: <strong>{localDayFormat.format(localDateFromValue(suggestedPeriod.suggestion.start))}</strong>.
-            Primera evaluación: {localDayFormat.format(localDateFromValue(suggestedPeriod.suggestion.first))}.
-            Última evaluación: {localDayFormat.format(localDateFromValue(suggestedPeriod.suggestion.end))}.</p>
-          <button type="button" className="btn btn-secondary btn-sm" disabled={saving || editingId !== null}
-            onClick={() => chooseDate(localDateFromValue(suggestedPeriod.suggestion!.start))}>Ir al inicio sugerido</button>
-        </div>}
         <StudyWeek
           week={week} selectedDay={draft.day} onDayChange={chooseDate}
           onWeekChange={(newWeek) => chooseDate(shiftLocalDay(newWeek, (selectedDate.getDay() + 6) % 7))}
@@ -529,6 +521,11 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
               ? <p className="study-empty">Este día está libre. Selecciona las horas en las que puedes estudiar.</p>
               : <SavedHours windows={selectedWindows} busy={saving || editingId !== null} onEdit={handleEdit} onRemove={(window) => void handleRemove(window)} />}
             {editingId && <p className="card-subtitle">Cambiarás solo este horario.</p>}
+            {firstStart && lastEnd && <div className="study-period-check availability-suggestion" aria-label="Resumen de disponibilidad guardada">
+              <p><strong>Disponibilidad total guardada: {formatDuration(totalMinutes)}</strong></p>
+              <p>{sorted.length} {sorted.length === 1 ? "franja" : "franjas"} en {savedDates} {savedDates === 1 ? "fecha" : "fechas de inicio"} · del {firstStart.toLocaleDateString("es-PE")} al {lastEnd.toLocaleDateString("es-PE")}.</p>
+              <p>Son horas disponibles para todos tus cursos, no necesariamente horas asignadas al cronograma.</p>
+            </div>}
           </div>
         <details className="study-grid-disclosure">
           <summary>Elegir en la cuadrícula</summary>
