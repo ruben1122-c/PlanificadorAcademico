@@ -381,6 +381,35 @@
   color: var(--text-secondary);
 }
 
+.auth-shell .auth-card {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.auth-shell .auth-brand-mark {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.auth-shell .auth-brand-kicker {
+  color: #cbd5e1;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.8rem;
+}
+.auth-shell .auth-status-pill,
+.auth-shell .auth-mobile-pill {
+  background: transparent;
+  border: 0;
+}
+.auth-shell .auth-eye-btn { width: 44px; height: 44px; }
+.auth-shell .auth-mobile-header {
+  background: #102c43;
+  border-bottom: 1px solid #285a60;
+  box-shadow: none;
+}
+
 .btn.auth-switch-btn {
   padding: 0.25rem 0.45rem;
   min-height: 36px;

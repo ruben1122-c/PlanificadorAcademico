@@ -288,28 +288,8 @@ export function App() {
       <header className="app-header">
         <div className="app-header-inner">
           <div className="app-brand">
-            <span className="app-brand-mark" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                <path
-                  d="M12 3L2 8l10 5 10-5-10-5z"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M6 10.5V16c0 1.66 2.69 3 6 3s6-1.34 6-3v-5.5"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </span>
             <div className="brand-block">
               <h1 className="brand-title">Planificador Académico</h1>
-              <p className="brand-subtitle">
-                Gestión de cursos, sílabos y cronograma de estudio
-              </p>
             </div>
           </div>
 
@@ -345,23 +325,20 @@ export function App() {
             )}
 
             {!authLoading && token && user && (
-              <>
-                <span className="user-pill user-pill--account" title={user.email}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="1.8" />
-                    <path d="M5 20a7 7 0 0 1 14 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                  </svg>
-                  <strong>{user.email}</strong>
-                </span>
+              <details className="account-menu">
+                <summary>Mi cuenta</summary>
+                <div className="account-menu-panel">
+                <span className="account-menu-email">{user.email}</span>
                 <button
                   type="button"
-                  className="btn btn-ghost-light btn-sm"
+                  className="btn btn-secondary btn-sm"
                   onClick={() => void handleLogout()}
                   disabled={signingOut}
                 >
                   Cerrar sesión
                 </button>
-              </>
+                </div>
+              </details>
             )}
           </div>
         </div>

@@ -59,7 +59,7 @@ export function CoursesSection({
           <div>
             <h2 className="card-title">Mis cursos</h2>
             <p className="card-subtitle">
-              Gestiona tus cursos y continúa donde lo dejaste.
+              Revisa el sílabo y el cronograma de tus cursos.
             </p>
           </div>
           <div className="btn-row">
@@ -171,13 +171,10 @@ export function CoursesSection({
       </div>
 
       {activeCourse && (
-        <div className="card">
+        <div className="course-current">
           <div className="card-header">
             <div>
-              <span className="badge badge--neutral">{activeCourse.code}</span>
-              <h3 className="card-title card-title--spaced">
-                {activeCourse.name}
-              </h3>
+              <h3 className="card-title">Curso activo: {activeCourse.name}</h3>
             </div>
             <div className="btn-row">
               <button
@@ -197,19 +194,7 @@ export function CoursesSection({
             </div>
           </div>
 
-          <div className="activity-meta">
-            <span>
-              <strong>Periodo:</strong>{" "}
-              {activeCourse.term ?? "No especificado"}
-            </span>
-            <span>
-              <strong>Créditos:</strong>{" "}
-              {activeCourse.credits ?? "No especificado"}
-            </span>
-          </div>
-          <p className="card-subtitle card-subtitle--spaced">
-            {activeCourse.description ?? "Sin descripción registrada."}
-          </p>
+          {activeCourse.description && <p className="card-subtitle">{activeCourse.description}</p>}
         </div>
       )}
       <dialog
