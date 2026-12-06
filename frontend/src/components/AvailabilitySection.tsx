@@ -316,7 +316,7 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
   const duration = startAt && endAt ? (endAt.getTime() - startAt.getTime()) / 60_000 : 0;
   const validDraft = Boolean(startAt && endAt && duration > 0 && (!repeat || (repeatUntil >= draft.day && repeatedDates.length > 0)));
   const recurrenceLabel = repeat
-    ? `${WEEKDAYS.filter(({ id }) => repeatDays.includes(id)).map(({ name }) => name.toLowerCase()).join(" y ") || "Elige días"}${repeatUntil ? ` · hasta el ${new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "long" }).format(localDateFromValue(repeatUntil))}` : ""}`
+    ? `${WEEKDAYS.filter(({ id }) => repeatDays.includes(id)).map(({ name }) => name.toLowerCase()).join(" - ") || "Elige días"}${repeatUntil ? ` · hasta el ${new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "long" }).format(localDateFromValue(repeatUntil))}` : ""}`
     : localDayFormat.format(selectedDate);
 
   return (
