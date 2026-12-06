@@ -83,8 +83,8 @@ export function SyllabusSection({
   const [loadedExecutionId, setLoadedExecutionId] = useState<string | null>(null);
   const [activitiesError, setActivitiesError] = useState<string | null>(null);
 
-  const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
-  const [savingReviewId, setSavingReviewId] = useState<string | null>(null);
+  const [editingActivityIds, setEditingActivityIds] = useState<Set<string>>(() => new Set());
+  const [savingReviewIds, setSavingReviewIds] = useState<Set<string>>(() => new Set());
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -172,7 +172,7 @@ export function SyllabusSection({
   }, [courseId, status, uploading, selectingSyllabus, documentId, selectedDocId, onDocumentChange]);
 
   useEffect(() => {
-    setEditingActivityId(null);
+    setEditingActivityIds(new Set());
     setActivitiesError(null);
     setLoadedExecutionId(null);
     if (!selectedDocId || !completedExecutionId || !visible) return;
@@ -319,7 +319,7 @@ export function SyllabusSection({
     activityId: string,
     reviewStatus: ReviewStatus,
   ) {
-    setSavingReviewId(activityId);
+    setSavingReviewIds((previous) => new Set(previous).add(activityId));
     setError(null);
     try {
       const updated = await reviewActivity(token, activityId, {
@@ -333,7 +333,11 @@ export function SyllabusSection({
         err instanceof Error ? err.message : "Error guardando revisión",
       );
     } finally {
-      setSavingReviewId(null);
+      setSavingReviewIds((previous) => {
+        const next = new Set(previous);
+        next.delete(activityId);
+        return next;
+      });
     }
   }
 
@@ -341,16 +345,24 @@ export function SyllabusSection({
     activityId: string,
     payload: ActivityReviewPayload,
   ) {
-    setSavingReviewId(activityId);
+    setSavingReviewIds((previous) => new Set(previous).add(activityId));
     setError(null);
     try {
       const updated = await reviewActivity(token, activityId, payload);
       setActivities((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item)),
       );
-      setEditingActivityId(null);
+      setEditingActivityIds((previous) => {
+        const next = new Set(previous);
+        next.delete(activityId);
+        return next;
+      });
     } finally {
-      setSavingReviewId(null);
+      setSavingReviewIds((previous) => {
+        const next = new Set(previous);
+        next.delete(activityId);
+        return next;
+      });
     }
   }
 
@@ -496,10 +508,14 @@ export function SyllabusSection({
                 <ActivityReviewCard
                   key={act.id}
                   activity={act}
-                  isEditing={editingActivityId === act.id}
-                  isSaving={savingReviewId === act.id}
-                  onStartEdit={() => setEditingActivityId(act.id)}
-                  onCancelEdit={() => setEditingActivityId(null)}
+                  isEditing={editingActivityIds.has(act.id)}
+                  isSaving={savingReviewIds.has(act.id)}
+                  onStartEdit={() => setEditingActivityIds((previous) => new Set(previous).add(act.id))}
+                  onCancelEdit={() => setEditingActivityIds((previous) => {
+                    const next = new Set(previous);
+                    next.delete(act.id);
+                    return next;
+                  })}
                   onQuickReview={handleQuickReview}
                   onSaveEdit={handleSaveEdit}
                 />
