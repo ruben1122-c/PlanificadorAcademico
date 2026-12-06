@@ -89,6 +89,8 @@ export function ActivityReviewCard({
   );
   const dateLabel = act.activity_type === "exam" ? "Fecha del examen" : "Fecha de evaluación";
   const confirmedDate = act.due_at ? new Date(act.due_at) : null;
+  const extractedDate = act.due_date?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const extractedTime = act.due_time?.match(/^([01]\d|2[0-3]):[0-5]\d/)?.[0];
   const parsedDueAt = editDueDate
     ? toIsoWithLocalOffset(`${editDueDate}T${editDueTime || "23:59"}`)
     : null;
@@ -189,13 +191,15 @@ export function ActivityReviewCard({
 
       <div className="activity-meta">
         <span>
-          <strong>{dateLabel}:</strong>{" "}
+          <strong>{confirmedDate ? dateLabel : extractedDate ? "Fecha extraída" : dateLabel}:</strong>{" "}
           {confirmedDate
             ? confirmedDate.toLocaleString("es", {
                 dateStyle: "short",
                 ...(toDateTimeLocalValue(act.due_at).endsWith("T23:59") ? {} : { timeStyle: "short" }),
               })
-            : "Por definir"}
+            : extractedDate
+              ? `${extractedDate[3]}/${extractedDate[2]}/${extractedDate[1]}${extractedTime ? `, ${extractedTime}` : ""} · Pendiente de confirmar`
+              : "Por definir"}
         </span>
         <span>
           <strong>Ponderación:</strong>{" "}

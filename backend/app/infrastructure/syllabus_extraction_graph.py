@@ -77,6 +77,11 @@ _SYSTEM_PROMPT = (
     "cada instrumento identificado allí, aunque su nombre sea poco común o el curso "
     "no incluya exámenes. Una lista introducida por 'tales como' o 'por ejemplo' no "
     "define evaluaciones concretas. Omite fórmulas, promedios y prefijos sin número. "
+    "Una regla general como 'cada entrega del proyecto vale 10 %' describe varias "
+    "entregas y no es una entrega independiente. No crees actividades para reglas, "
+    "resúmenes de ponderación o grupos; conserva las evaluaciones individuales explícitas. "
+    "Si un porcentaje depende de seleccionar notas, no lo asignes a cada candidata "
+    "como ponderación fija ni lo sumes como si todas contaran. "
     "En el cronograma extrae también evaluaciones concretas, por ejemplo Prueba Calificada 1, "
     "o un examen programado explícitamente. Si el texto menciona el parcial y el final "
     "juntos, son dos exámenes. No extraigas temas de clase, métodos ni "
@@ -308,6 +313,22 @@ def _is_generic_example(activity: dict[str, Any], page: dict[str, Any]) -> bool:
     )
 
 
+def _is_generic_assessment_rule(activity: dict[str, Any]) -> bool:
+    """Exclude an evidenced rule about a whole series, not a numbered assessment."""
+    if not activity.get("evidence_valid") or activity.get("due_date"):
+        return False
+    title = _normalize_label(activity["title"])
+    if re.search(r"\b\d+\b", title):
+        return False
+    quote = _normalize_label(activity["evidence_quote"])
+    return bool(re.search(
+        r"\bcada\s+(?:una\s+de\s+las\s+)?"
+        r"(?:entrega|entregas|laboratorio|laboratorios|practica|practicas)"
+        r"\b[^.;\n]{0,100}\b(?:vale|valen|aporta|aportan|pesa|pesan|ponderacion)\b",
+        quote,
+    ))
+
+
 def _expand_assessment_code(
     activity: dict[str, Any],
     definitions: dict[str, tuple[str, int, str]],
@@ -384,7 +405,8 @@ def _reconcile_mentions(
     mentions = {}
     for index, activity in enumerate(state.get("validated_activities", [])):
         page = pages.get(activity["source_page"], {})
-        if _topic_without_assessment(activity, page) or _is_generic_example(activity, page):
+        if (_topic_without_assessment(activity, page) or _is_generic_example(activity, page)
+                or _is_generic_assessment_rule(activity)):
             continue
         if resolved := _expand_assessment_code(activity, definitions, series_prefixes):
             mentions[index] = resolved
@@ -747,6 +769,11 @@ class SyllabusExtractionPipeline:
                 _parse_iso_date(match.group()) for match in _CITATION_DATE_RE.finditer(_normalize_text(quote))
             }
             due_date = proposed_date if evidence_valid and proposed_date in dates_in_quote else None
+            conditional_weight = bool(re.search(
+                r"\b(?:aporte|ponderacion|porcentaje)\s+condicionad[oa]\b|"
+                r"\b(?:solo|unicamente)\s+si\s+(?:es|resulta)\s+seleccionad[oa]\b",
+                _normalize_label(quote),
+            ))
 
             activity_idx = len(validated_activities)
             validated_activities.append(
@@ -755,7 +782,7 @@ class SyllabusExtractionPipeline:
                     "activity_type": raw["activity_type"],
                     "due_date": due_date,
                     "due_time": raw.get("due_time") if due_date else None,
-                    "weight_percentage": raw.get("weight_percentage"),
+                    "weight_percentage": None if conditional_weight else raw.get("weight_percentage"),
                     "description": raw.get("description"),
                     "source_page": page_num,
                     "evidence_quote": quote,

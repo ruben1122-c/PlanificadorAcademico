@@ -40,6 +40,54 @@ class PrincipalTest(unittest.TestCase):
 
 
 class DocumentalTest(unittest.TestCase):
+    def test_conditional_weight_is_not_treated_as_fixed(self):
+        quote = "Laboratorio 01. Aporte condicionado a la selección de notas."
+        result = SyllabusExtractionPipeline._validate_evidence({
+            "pages": [{"page_number": 1, "text": quote}],
+            "raw_extractions": [{
+                "source_page": 1, "title": "Laboratorio 01", "activity_type": "lab",
+                "evidence_quote": quote, "weight_percentage": 3.0,
+            }],
+        })
+        self.assertTrue(result["validated_activities"][0]["evidence_valid"])
+        self.assertIsNone(result["validated_activities"][0]["weight_percentage"])
+
+    def test_generic_weight_rule_is_not_an_additional_delivery(self):
+        rule = "Cada entrega del proyecto vale 10 %."
+        dated = "Entrega 1 del proyecto integrador. Fecha: 16/09/2026."
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((54, 72), rule)
+            pdf.new_page().insert_text((54, 72), dated)
+            pdf_bytes = pdf.tobytes()
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq:
+            model = groq.return_value.with_structured_output.return_value
+            model.invoke.side_effect = [
+                PageExtractionOutput(activities=[ExtractedActivitySchema(
+                    title="Entrega del proyecto", activity_type="project",
+                    evidence_quote=rule, weight_percentage=10,
+                )]),
+                PageExtractionOutput(activities=[ExtractedActivitySchema(
+                    title="Entrega 1 del proyecto integrador", activity_type="project",
+                    evidence_quote=dated, due_date="2026-09-16", weight_percentage=10,
+                )]),
+            ]
+            result = SyllabusExtractionPipeline("test", "test").run(pdf_bytes, "IF0702", "Sistemas")
+        self.assertEqual([item["title"] for item in result["activities"]],
+                         ["Entrega 1 del proyecto integrador"])
+        self.assertEqual(result["activities"][0]["due_date"].isoformat(), "2026-09-16")
+        self.assertNotIn("weight_overflow", {c["conflict_type"] for c in result["conflicts"]})
+
+    def test_unnumbered_specific_delivery_is_preserved(self):
+        quote = "Entrega del proyecto final: 20 de diciembre de 2026."
+        result = SyllabusExtractionPipeline._detect_conflicts({
+            "validated_activities": [{
+                "title": "Entrega del proyecto final", "activity_type": "project",
+                "source_page": 1, "evidence_quote": quote, "evidence_valid": True,
+                "due_date": datetime(2026, 12, 20).date(),
+            }],
+        })
+        self.assertEqual(len(result["validated_activities"]), 1)
+
     def test_reconciles_assessments_across_evaluation_and_schedule_pages(self):
         statistic = "Prueba de bondad de ajuste chi-cuadrado"
         practice = "Prueba calificada 1"
