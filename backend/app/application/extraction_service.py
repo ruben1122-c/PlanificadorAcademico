@@ -305,7 +305,7 @@ class ExtractionService:
         final_start = None if clear_due_at else (due_at or existing.due_at)
         final_end = None if clear_exam_end_at else (exam_end_at or getattr(existing, "exam_end_at", None))
         if final_end is not None and (final_start is None or final_end <= final_start):
-            raise ValidationError("La hora de fin debe ser posterior al inicio del examen.")
+            raise ValidationError("La hora de fin debe ser posterior al inicio de la actividad.")
 
         updated = self._extraction_repository.update_activity_review_for_owner(
             activity_id=activity_id,

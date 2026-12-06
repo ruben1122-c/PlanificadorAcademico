@@ -99,9 +99,10 @@ _SYSTEM_PROMPT = (
     "un laboratorio evaluado es lab; una exposición o sustentación es presentation. "
     "Si hay una evaluación concreta pero no puedes clasificarla, usa other. "
     "Si falta fecha, hora, ponderación o descripción, usa null. Si solo se indica una semana, "
-    "Para exámenes extrae la hora de fin solo si aparece explícitamente; inclúyela literalmente en la cita. "
-    "Nunca confundas el tiempo de estudio con la duración del examen. "
     "consérvala en la cita y deja la fecha en null. No inventes datos. "
+    "Para cualquier actividad extrae la hora de fin solo si aparece explícitamente para el evento; "
+    "inclúyela literalmente en la cita. Una hora límite de entrega no es una hora de fin de una sesión. "
+    "Nunca confundas el tiempo de estudio con la duración de la actividad. "
     "Copia una cita literal del texto original en evidence_quote. Si hay una fecha explícita, "
     "inclúyela en la cita. En una tabla cita texto de la fila correspondiente sin añadir "
     "separadores ni texto de otras filas. "
@@ -132,7 +133,7 @@ class ExtractedActivitySchema(BaseModel):
     )
     extracted_end_time: str | None = Field(
         default=None,
-        description="Hora explícita de fin del examen en formato HH:MM; null si falta.",
+        description="Hora explícita de fin de una actividad con duración en formato HH:MM; null si falta.",
     )
     weight_percentage: float | None = Field(
         default=None,

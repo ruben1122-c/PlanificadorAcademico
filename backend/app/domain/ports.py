@@ -268,7 +268,7 @@ class PlanningRepository(Protocol):
         """Read completed blocks across completed plans belonging to the account."""
 
     def list_exam_windows_for_owner(self, owner_id: UUID) -> list[StudyWindow]:
-        """Read confirmed exam intervals across active syllabi."""
+        """Read confirmed occupied activity intervals across active syllabi."""
 
     def list_global_activities(self, owner_id: UUID, horizon_start: datetime) -> list[ExtractedActivity]:
         """Read eligible activities from all current syllabi."""

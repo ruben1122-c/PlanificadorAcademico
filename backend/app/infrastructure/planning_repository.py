@@ -274,7 +274,7 @@ class PostgresPlanningRepository:
         query = f"""
             SELECT a.due_at, a.exam_end_at FROM public.activities a
             WHERE a.owner_id = %s AND {CURRENT_SYLLABUS_RESULTS}
-              AND a.review_status IN ('approved', 'edited') AND a.activity_type = 'exam'
+              AND a.review_status IN ('approved', 'edited')
               AND a.due_at IS NOT NULL AND a.exam_end_at > a.due_at
         """
         try:
@@ -282,7 +282,7 @@ class PostgresPlanningRepository:
                 cur.execute(query, (owner_id,))
                 return [StudyWindow(row["due_at"], row["exam_end_at"]) for row in cur.fetchall()]
         except psycopg.Error as exc:
-            raise ExternalServiceError("No se pudieron consultar los horarios de exámenes.") from exc
+            raise ExternalServiceError("No se pudieron consultar los horarios de las actividades.") from exc
 
     def list_global_activities(self, owner_id: UUID, horizon_start: datetime) -> list[ExtractedActivity]:
         query = f"""

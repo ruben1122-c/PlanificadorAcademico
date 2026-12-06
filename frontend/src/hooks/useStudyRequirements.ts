@@ -46,11 +46,11 @@ export function useStudyRequirements(token: string | null, courses: Course[], vi
       const completedBlocks = [...(plan?.blocks ?? []), ...(plan?.previous_completed_blocks ?? [])]
         .filter((block) => block.completed_at && eligibleIds.has(block.activity_id))
         .map((block) => ({ id: block.id, start: block.start_at, end: block.end_at }));
-      const exams = result.activities.filter((item) => item.execution_id === status.completed_execution_id
-        && ["approved", "edited"].includes(item.review_status) && item.activity_type === "exam"
+      const occupiedActivities = result.activities.filter((item) => item.execution_id === status.completed_execution_id
+        && ["approved", "edited"].includes(item.review_status)
         && item.due_at && item.exam_end_at && Date.parse(item.exam_end_at) > Date.parse(item.due_at))
-        .map((item) => ({ id: `exam-${item.id}`, start: item.due_at!, end: item.exam_end_at! }));
-      return { activities, completed: [...completedBlocks, ...exams] };
+        .map((item) => ({ id: `activity-${item.id}`, start: item.due_at!, end: item.exam_end_at! }));
+      return { activities, completed: [...completedBlocks, ...occupiedActivities] };
     }))]).then(([globalPlan, items]) => {
       if (!controller.signal.aborted) {
         const globalCompleted = new Map((globalPlan?.activities ?? []).map((item) => [item.id, item.completed_minutes ?? 0]));

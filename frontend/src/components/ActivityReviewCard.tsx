@@ -85,9 +85,6 @@ export function ActivityReviewCard({
   const [editNotes, setEditNotes] = useState("");
   const [attemptedSave, setAttemptedSave] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [reviewDecision, setReviewDecision] = useState<"approved" | "edited">(
-    "edited",
-  );
   const dateLabel = act.activity_type === "exam" ? "Fecha del examen" : "Fecha de evaluación";
   const confirmedDate = act.due_at ? new Date(act.due_at) : null;
   const extractedDate = act.due_date?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -95,13 +92,13 @@ export function ActivityReviewCard({
   const parsedDueAt = editDueDate
     ? toIsoWithLocalOffset(`${editDueDate}T${editDueTime || "23:59"}`)
     : null;
-  const parsedEndAt = editType === "exam" && editDueDate && editEndTime
+  const parsedEndAt = editDueDate && editEndTime
     ? toIsoWithLocalOffset(`${editDueDate}T${editEndTime}`) : null;
   const minutes = Number(editEstimatedMinutes);
   const weight = editWeight.trim() === "" ? null : Number(editWeight);
   const fieldErrors = {
     date: parsedDueAt ? null : "Selecciona una fecha.",
-    endTime: editType === "exam" && editEndTime && (!editDueTime || !parsedEndAt || !parsedDueAt || Date.parse(parsedEndAt) <= Date.parse(parsedDueAt))
+    endTime: editEndTime && (!editDueTime || !parsedEndAt || !parsedDueAt || Date.parse(parsedEndAt) <= Date.parse(parsedDueAt))
       ? "Indica una hora de inicio y una hora de fin posterior el mismo día." : null,
     minutes: !editEstimatedMinutes.trim()
       ? "Indica los minutos de estudio."
@@ -117,10 +114,9 @@ export function ActivityReviewCard({
     (field) => fieldErrors[field as keyof typeof fieldErrors],
   );
 
-  function openEditor(decision: "approved" | "edited") {
+  function openEditor() {
     setAttemptedSave(false);
     setSaveError(null);
-    setReviewDecision(decision);
     setEditTitle(act.title);
     setEditType(act.activity_type);
     setEditWeight(
@@ -156,7 +152,7 @@ export function ActivityReviewCard({
 
     try {
       await onSaveEdit(act.id, {
-        review_status: reviewDecision,
+        review_status: act.review_status === "pending" ? "approved" : "edited",
         title: editTitle.trim(),
         activity_type: editType,
         weight_percentage: weight,
@@ -210,9 +206,8 @@ export function ActivityReviewCard({
               ? `${extractedDate[3]}/${extractedDate[2]}/${extractedDate[1]}${extractedTime ? `, ${extractedTime}` : ""} · Pendiente de confirmar`
               : "Por definir"}
         </span>
-        {act.activity_type === "exam" && <span><strong>Fin del examen:</strong>{" "}
-          {act.exam_end_at ? new Date(act.exam_end_at).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })
-            : "Por confirmar; no se puede reservar el horario completo"}</span>}
+        {act.exam_end_at && <span><strong>Hora de fin:</strong>{" "}
+          {new Date(act.exam_end_at).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}</span>}
         <span>
           <strong>Ponderación:</strong>{" "}
           {act.weight_percentage !== null ? `${act.weight_percentage}%` : "N/A"}
@@ -244,13 +239,9 @@ export function ActivityReviewCard({
             type="button"
             className="btn btn-primary btn-sm"
             disabled={isSaving}
-            onClick={() => openEditor("approved")}
+            onClick={openEditor}
           >
-            {act.due_at
-              ? "Editar fecha"
-              : act.due_date
-                ? "Confirmar fecha"
-                : "Agregar fecha"}
+            {act.review_status === "pending" ? "Revisar actividad" : "Editar actividad"}
           </button>
           <button
             type="button"
@@ -259,14 +250,6 @@ export function ActivityReviewCard({
             onClick={() => void onQuickReview(act.id, "rejected")}
           >
             Excluir
-          </button>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            disabled={isSaving}
-            onClick={() => openEditor("edited")}
-          >
-            Editar actividad
           </button>
         </div>
       )}
@@ -332,14 +315,14 @@ export function ActivityReviewCard({
               Si no indicas una hora, el plan usa el final del día.
             </small>
           </div>
-          {editType === "exam" && <div className="form-field">
-            <label className="form-label" htmlFor={`edit-end-time-${act.id}`}>Hora de fin del examen (opcional)</label>
+          <div className="form-field">
+            <label className="form-label" htmlFor={`edit-end-time-${act.id}`}>Hora de fin de la actividad (opcional)</label>
             <input id={`edit-end-time-${act.id}`} name="endTime" className="form-input" type="time"
               value={editEndTime} onChange={(event) => setEditEndTime(event.target.value)}
               aria-invalid={attemptedSave && Boolean(fieldErrors.endTime)} />
             {attemptedSave && fieldErrors.endTime && <small className="activity-field-error">{fieldErrors.endTime}</small>}
-            <small className="form-help">Sirve para reservar el examen; es diferente del tiempo estimado de estudio. Si no la conoces, déjala vacía.</small>
-          </div>}
+            <small className="form-help">Úsala cuando la actividad ocupe un intervalo, como una clase evaluada o sustentación. Para una entrega con hora límite, déjala vacía. Es diferente del tiempo de estudio.</small>
+          </div>
 
           <div className="form-grid-2">
             <div className="form-field">

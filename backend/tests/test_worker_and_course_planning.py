@@ -30,7 +30,7 @@ class CoursePlanningAndWorkerTest(unittest.TestCase):
             service.review_activity(uuid4(), uuid4(), "edited", exam_end_at=start - timedelta(minutes=1))
         repo.update_activity_review_for_owner.assert_not_called()
 
-    def test_worker_excludes_other_course_exam_from_availability(self):
+    def test_worker_excludes_other_course_activities_from_availability(self):
         start = datetime(2026, 12, 12, 17, tzinfo=timezone.utc)
         end = start + timedelta(hours=3)
         repo = MagicMock()
