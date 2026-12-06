@@ -103,7 +103,7 @@ interface StudyCalendarProps extends CompletionActions {
   loading: boolean;
   completionError: string | null;
   onGoToAvailability: () => void;
-  onGoToEditor: (period?: { from: Date; until: Date }) => void;
+  onGoToEditor: () => void;
   initialView?: CalendarView;
   onViewChange?: (view: CalendarView) => void;
 }
@@ -185,7 +185,7 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
             {dateFormat.format(new Date(plan.horizon_start))} – {dateFormat.format(new Date(Date.parse(plan.horizon_end) - 1))}
           </p>}
         </div>
-        {plan && <button type="button" className="btn btn-secondary btn-sm" onClick={() => onGoToEditor()}>Ajustar fechas</button>}
+        {plan && <button type="button" className="btn btn-secondary btn-sm" onClick={() => onGoToEditor()}>Recalcular cronograma</button>}
       </div>
       {plan && <section className="calendar-today" aria-label="Estudio de hoy">
         <h4>Hoy</h4>
@@ -343,11 +343,6 @@ export function StudyCalendar({ plan, loading, completionError, onGoToAvailabili
               <span><i className="calendar-count--deadline" /> Fechas de evaluación</span>
             </div>
           </>}
-          <button type="button" className="btn btn-secondary btn-sm calendar-period-action"
-            disabled={completion.completionDisabled}
-            onClick={() => onGoToEditor({ from: periodStart, until: shiftLocalDay(periodEnd, -1) })}>
-            Usar estas fechas para planificar
-          </button>
         </section>
       )}
 

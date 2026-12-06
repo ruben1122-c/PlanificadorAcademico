@@ -16,7 +16,7 @@ import type {
   ExtractionExecution,
   StudyPlan,
 } from "../types/api";
-import { formatDuration, localDateFromValue, localDateValue, shiftLocalDay, weekStart } from "../utils/studyDates";
+import { formatDuration } from "../utils/studyDates";
 import "./StudyWorkflow.css";
 import type { StudyRequirement } from "../hooks/useStudyRequirements";
 
@@ -38,11 +38,6 @@ const EXECUTION_STATUS_LABELS: Record<ExecutionStatus, string> = {
   failed: "Con error",
 };
 
-function periodForWeek(offset: number) {
-  const start = shiftLocalDay(weekStart(new Date()), offset * 7);
-  return { start: localDateValue(start), end: localDateValue(shiftLocalDay(start, 6)) };
-}
-
 export function PlanningSection({
   token,
   course,
@@ -53,8 +48,6 @@ export function PlanningSection({
   onGoToAvailability,
   onGoToSyllabus,
 }: PlanningSectionProps) {
-  const [periodByCourse, setPeriodByCourse] = useState<Record<string, { start: string; end: string }>>({});
-  const [customPeriodByCourse, setCustomPeriodByCourse] = useState<Record<string, boolean>>({});
   const [calendarViewByCourse, setCalendarViewByCourse] = useState<Record<string, "day" | "week" | "month">>({});
   const [loadedAvailability, setLoadedAvailability] = useState<AvailabilityWindow[] | null>(availability);
   const [availabilityStatus, setAvailabilityStatus] = useState<"loading" | "loaded" | "error">(availability === null ? "loading" : "loaded");
@@ -80,41 +73,20 @@ export function PlanningSection({
   const [progressError, setProgressError] = useState<{ courseId: string; message: string } | null>(null);
 
   const courseId = "global";
-  const deadlines = requirements.dates.map((date) => new Date(date))
-    .filter((date) => Number.isFinite(date.getTime())).sort((a, b) => a.getTime() - b.getTime());
-  const first = deadlines[0];
-  const last = deadlines[deadlines.length - 1];
-  const suggestion = first && last ? {
-    start: localDateValue(shiftLocalDay(first, -7)), first: localDateValue(first), end: localDateValue(last),
-  } : null;
-  const studyPlan = courseId ? (plansByCourse[courseId] ?? null) : null;
-  const defaultPeriod = studyPlan
-    ? {
-      start: localDateValue(new Date(studyPlan.horizon_start)),
-      end: localDateValue(new Date(Date.parse(studyPlan.horizon_end) - 1)),
-  } : suggestion
-    ? { start: suggestion.start, end: suggestion.end }
-    : periodForWeek(0);
-  const period = (courseId && periodByCourse[courseId]) || defaultPeriod;
-  const startDate = localDateFromValue(period.start);
-  const endDate = shiftLocalDay(localDateFromValue(period.end), 1);
-  const rangeValid = startDate < endDate;
+  const studyPlan = plansByCourse[courseId] ?? null;
   const selectedAvailability = availability ?? loadedAvailability;
-  const overlappingAvailability = rangeValid && selectedAvailability
-    ? selectedAvailability.flatMap((item) => {
-      const start = Math.max(Date.parse(item.start_at), startDate.getTime());
-      const end = Math.min(Date.parse(item.end_at), endDate.getTime());
-      return end > start ? [{ start, end }] : [];
-    }) : [];
-  const availableCount = overlappingAvailability.length;
-  const availableMinutes = overlappingAvailability.reduce((total, window) => total + (window.end - window.start) / 60_000, 0);
+  const validWindows = (selectedAvailability ?? []).flatMap((item) => {
+    const start = Date.parse(item.start_at);
+    const end = Date.parse(item.end_at);
+    return Number.isFinite(start) && Number.isFinite(end) && end > start ? [{ start, end }] : [];
+  });
+  const availableCount = validWindows.length;
+  const availableMinutes = validWindows.reduce((total, window) => total + (window.end - window.start) / 60_000, 0);
+  // Include every confirmed deadline, even when no availability precedes it.
+  const deadlines = requirements.dates.map((value) => Date.parse(value)).filter(Number.isFinite);
+  const startDate = availableCount ? new Date(Math.min(...validWindows.map((window) => window.start), ...deadlines.map((deadline) => deadline - 1))) : null;
+  const endDate = availableCount ? new Date(Math.max(...validWindows.map((window) => window.end), ...deadlines.map((deadline) => deadline + 1))) : null;
   const availabilityReady = availabilityStatus === "loaded" && selectedAvailability !== null;
-  const presets = [
-    { label: "Esta semana", value: periodForWeek(0) },
-    { label: "Próxima semana", value: periodForWeek(1) },
-  ];
-  const isPreset = presets.some(({ value }) => value.start === period.start && value.end === period.end);
-  const showCustomDates = courseId ? (customPeriodByCourse[courseId] ?? !isPreset) : false;
   const planningExecution = courseId
     ? (executionsByCourse[courseId] ?? null)
     : null;
@@ -218,18 +190,10 @@ export function PlanningSection({
 
     setErrorByCourse((prev) => ({ ...prev, [courseId]: null }));
 
-    if (!rangeValid) {
+    if (!availabilityReady || !startDate || !endDate || requirements.requirements === null || requirements.error) {
       setErrorByCourse((prev) => ({
         ...prev,
-        [courseId]: "Elige una fecha de fin igual o posterior al inicio.",
-      }));
-      return;
-    }
-
-    if (!availabilityReady || availableCount === 0) {
-      setErrorByCourse((prev) => ({
-        ...prev,
-        [courseId]: "No hay horarios de disponibilidad dentro del período elegido. Ajusta el período o registra tu disponibilidad.",
+        [courseId]: "Registra tu disponibilidad para generar un cronograma.",
       }));
       return;
     }
@@ -276,13 +240,6 @@ export function PlanningSection({
     }
   }
 
-  function setPeriod(next: { start: string; end: string }, custom = false) {
-    if (!courseId) return;
-    setPeriodByCourse((previous) => ({ ...previous, [courseId]: next }));
-    setCustomPeriodByCourse((previous) => ({ ...previous, [courseId]: custom }));
-    setErrorByCourse((previous) => ({ ...previous, [courseId]: null }));
-  }
-
   const planPanel = (
     <div key="plan" ref={planView} tabIndex={-1} aria-label="Plan de estudio">
       <StudyCalendar key={courseId} plan={studyPlan} loading={canLoadLatest}
@@ -294,8 +251,7 @@ export function PlanningSection({
         completionError={progressError?.courseId === courseId ? progressError.message : null}
         onCompletion={(blockId, completed) => void handleCompletion(blockId, completed)}
         onGoToAvailability={onGoToAvailability}
-        onGoToEditor={(period) => {
-          if (period) setPeriod({ start: localDateValue(period.from), end: localDateValue(period.until) }, true);
+        onGoToEditor={() => {
           setEditorOpen(true);
           window.setTimeout(() => {
             planEditor.current?.focus({ preventScroll: true });
@@ -330,7 +286,7 @@ export function PlanningSection({
         <details open={!studyPlan || editorOpen} onToggle={(event) => {
           if (studyPlan) setEditorOpen(event.currentTarget.open);
         }}>
-        <summary className="section-title">{studyPlan ? "Configurar o recalcular cronograma" : "Configurar cronograma"}</summary>
+        <summary className="section-title">{studyPlan ? "Recalcular cronograma" : "Generar cronograma"}</summary>
         <form
           ref={planEditor}
           tabIndex={-1}
@@ -338,51 +294,12 @@ export function PlanningSection({
           className="form-stack"
           onSubmit={(e) => void handleStartPlanning(e)}
         >
-          <fieldset className="study-fields form-stack" disabled={generating}>
-            <legend className="section-title">Período de estudio</legend>
-            {requirements.requirements === null && !requirements.error && <p role="status">Consultando fechas de las evaluaciones…</p>}
-            {requirements.error && <div role="status">
-              <p>No se pudieron consultar las fechas sugeridas. Puedes elegir el período manualmente.</p>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={requirements.retry}>Reintentar</button>
-            </div>}
-            {suggestion && <div className="study-period-check">
-              <p>Primera evaluación: {localDateFromValue(suggestion.first).toLocaleDateString("es-PE")}.
-                Período sugerido: {localDateFromValue(suggestion.start).toLocaleDateString("es-PE")} al {localDateFromValue(suggestion.end).toLocaleDateString("es-PE")}.</p>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
-                if (suggestion) setPeriod({ start: suggestion.start, end: suggestion.end }, true);
-              }}>Usar período sugerido</button>
-            </div>}
-            <div className="btn-row">
-              {[
-                ...presets,
-                { label: "Elegir fechas", value: period },
-              ].map(({ label, value }) => {
-                const selected = label === "Elegir fechas"
-                  ? showCustomDates
-                  : !showCustomDates && period.start === value.start && period.end === value.end;
-                return (
-                  <button key={label} type="button"
-                    className={`btn btn-sm ${selected ? "btn-navy" : "btn-secondary"}`}
-                    aria-pressed={selected} onClick={() => label === "Elegir fechas"
-                      ? setPeriod(period, true) : setPeriod(value)}>
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-            {showCustomDates && <div className="study-range-grid">
-              <label className="form-field">
-                <span className="form-label">Desde (incluido)</span>
-                <input className="form-input" type="date" required value={period.start}
-                  onChange={(event) => setPeriod({ ...period, start: event.target.value }, true)} />
-              </label>
-              <label className="form-field">
-                <span className="form-label">Hasta (incluido)</span>
-                <input className="form-input" type="date" min={period.start} required value={period.end}
-                  onChange={(event) => setPeriod({ ...period, end: event.target.value }, true)} />
-              </label>
-            </div>}
-          </fieldset>
+          {requirements.requirements === null && !requirements.error && <p role="status">Cargando actividades confirmadas…</p>}
+          {requirements.error && <div role="status">
+            <p>No se pudieron consultar las actividades confirmadas.</p>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={requirements.retry}>Reintentar</button>
+          </div>}
+          <p>Usaremos todas tus franjas guardadas para distribuir el estudio antes de cada evaluación.</p>
 
           <div className="study-period-check">
             {!availabilityReady && availabilityStatus === "loading" && <p role="status">Cargando disponibilidad…</p>}
@@ -391,9 +308,6 @@ export function PlanningSection({
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAvailabilityRetry((value) => value + 1)}>Reintentar</button>
             </div>}
             {availabilityReady && selectedAvailability?.length === 0 && <p role="status">Registra tu disponibilidad para generar un cronograma</p>}
-            {availabilityReady && (selectedAvailability?.length ?? 0) > 0 && availableCount === 0 && (
-              <p role="status">No tienes horas disponibles para estas fechas</p>
-            )}
             {availabilityReady && availableCount > 0 && (
               <p role="status">{availableCount} {availableCount === 1 ? "franja disponible" : "franjas disponibles"} · {formatDuration(availableMinutes)} en total</p>
             )}
@@ -411,7 +325,7 @@ export function PlanningSection({
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={generating || savingBlock !== null || !availabilityReady || availableCount === 0}
+              disabled={generating || savingBlock !== null || !availabilityReady || availableCount === 0 || requirements.requirements === null || requirements.error}
             >
               {generating ? "Generando…" : studyPlan ? "Recalcular cronograma" : "Generar cronograma"}
             </button>
