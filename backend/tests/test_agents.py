@@ -9,6 +9,7 @@ import pymupdf
 from groq import APITimeoutError, RateLimitError
 from langchain_groq import ChatGroq
 from langchain_openai import ChatOpenAI
+from openai import RateLimitError as OpenAIRateLimitError
 
 from app.domain.exceptions import ExternalServiceError
 from app.infrastructure.config import LLMConfig
@@ -371,6 +372,53 @@ class DocumentalTest(unittest.TestCase):
             pipeline.run(self.syllabus_pdf(), "ARQ", "Arquitectura")
             sleep.assert_called_once_with(3)
             openai.return_value.with_structured_output.return_value.invoke.assert_not_called()
+
+    @staticmethod
+    def _rate_limit(error_class, retry_after: str):
+        response = httpx.Response(
+            429, headers={"Retry-After": retry_after},
+            request=httpx.Request("POST", "https://example.test"),
+        )
+        return error_class("Rate limit", response=response, body=None)
+
+    def test_groq_gets_a_last_try_after_waiting_when_openai_is_also_rate_limited(self):
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq, patch(
+            "app.infrastructure.chat_model.ChatOpenAI"
+        ) as openai, patch("app.infrastructure.syllabus_extraction_graph.time.sleep") as sleep:
+            groq_invoke = groq.return_value.with_structured_output.return_value.invoke
+            groq_invoke.side_effect = [
+                self._rate_limit(RateLimitError, "7"),
+                self._rate_limit(RateLimitError, "7"),
+                PageExtractionOutput(),
+                PageExtractionOutput(),
+            ]
+            openai_invoke = openai.return_value.with_structured_output.return_value.invoke
+            openai_invoke.side_effect = self._rate_limit(OpenAIRateLimitError, "1")
+            SyllabusExtractionPipeline(
+                "test", "test", fallback=LLMConfig("openai", "test", "gpt-5-mini")
+            ).run(self.syllabus_pdf(), "ARQ", "Arquitectura")
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [7, 7])
+        self.assertEqual(groq_invoke.call_count, 4)
+        self.assertEqual(openai_invoke.call_count, 1)
+
+    def test_no_last_groq_try_when_the_wait_exceeds_the_time_left(self):
+        with patch("app.infrastructure.chat_model.ChatGroq") as groq, patch(
+            "app.infrastructure.chat_model.ChatOpenAI"
+        ) as openai, patch("app.infrastructure.syllabus_extraction_graph.time.sleep") as sleep:
+            groq_invoke = groq.return_value.with_structured_output.return_value.invoke
+            groq_invoke.side_effect = [
+                self._rate_limit(RateLimitError, "0"),
+                self._rate_limit(RateLimitError, "9999"),
+            ]
+            openai.return_value.with_structured_output.return_value.invoke.side_effect = (
+                self._rate_limit(OpenAIRateLimitError, "1")
+            )
+            with self.assertRaises(ExternalServiceError):
+                SyllabusExtractionPipeline(
+                    "test", "test", fallback=LLMConfig("openai", "test", "gpt-5-mini")
+                ).run(self.syllabus_pdf(), "ARQ", "Arquitectura")
+        self.assertEqual(groq_invoke.call_count, 2)
+        sleep.assert_not_called()
 
 
 class PlannerTest(unittest.TestCase):
