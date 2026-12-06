@@ -510,6 +510,15 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
                   {minutes === 30 ? "30 min" : `${minutes / 60} h`}
                 </button>)}
               </div>
+              <details className="study-grid-disclosure">
+                <summary>Elegir en la cuadrícula</summary>
+                <StudyTimePicker
+                  start={clockMinutes(draft.start)}
+                  end={draft.endDay ? 1440 : clockMinutes(draft.end)}
+                  anchor={anchor} onAnchorChange={setAnchor} onRangeChange={selectTime} occupied={occupied}
+                  disabled={saving || !draft.day}
+                />
+              </details>
               {draft.endDay && draft.end && <p className="study-end-hint">{draft.end} · {dayDifference(draft.day, draft.endDay) === 1 ? "día siguiente" : `fin el ${localDayFormat.format(localDateFromValue(draft.endDay))}`}</p>}
               <details open={draft.endDay ? true : undefined}>
                 <summary>Termina otro día</summary>
@@ -561,15 +570,6 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
               </details>
             </div>}
           </div>
-        <details className="study-grid-disclosure">
-          <summary>Elegir en la cuadrícula</summary>
-          <StudyTimePicker
-            start={clockMinutes(draft.start)}
-            end={draft.endDay ? 1440 : clockMinutes(draft.end)}
-            anchor={anchor} onAnchorChange={setAnchor} onRangeChange={selectTime} occupied={occupied}
-            disabled={saving || !draft.day}
-          />
-        </details>
       </>}
     </div>
   );

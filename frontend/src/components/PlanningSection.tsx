@@ -264,7 +264,7 @@ export function PlanningSection({
 
   return (
     <div className="panel-grid planning-workspace">
-      {studyPlan && planPanel}
+      {studyPlan && !editorOpen && planPanel}
       <div className="card study-workflow">
         <div className="card-header">
           <div>
@@ -332,8 +332,11 @@ export function PlanningSection({
             {studyPlan && (
               <button type="button" className="btn btn-secondary"
                 onClick={() => {
-                  planView.current?.focus({ preventScroll: true });
-                  planView.current?.scrollIntoView();
+                  setEditorOpen(false);
+                  window.setTimeout(() => {
+                    planView.current?.focus({ preventScroll: true });
+                    planView.current?.scrollIntoView();
+                  }, 0);
                 }}>
                 Ver plan
               </button>
@@ -365,7 +368,7 @@ export function PlanningSection({
         )}
       </div>
 
-      {!studyPlan && planPanel}
+      {(!studyPlan || editorOpen) && planPanel}
     </div>
   );
 }
