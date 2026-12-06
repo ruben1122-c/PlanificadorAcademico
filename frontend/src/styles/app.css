@@ -45,6 +45,274 @@
   --shadow-md: 0 6px 18px rgba(15, 41, 66, 0.08);
 }
 
+/* Workspace: shared alignment and accessible navigation. */
+.workspace-skip-link {
+  position: absolute;
+  z-index: 100;
+  top: 0.75rem;
+  left: 0.75rem;
+  padding: 0.7rem 1rem;
+  background: #fff;
+  color: #0f2942;
+  border: 2px solid #0f766e;
+  border-radius: 8px;
+  transform: translateY(-180%);
+}
+
+.workspace-skip-link:focus {
+  transform: translateY(0);
+}
+
+.app-shell .app-header {
+  background: #102c43;
+  border-bottom: 1px solid #285a60;
+  box-shadow: none;
+}
+
+.app-shell .app-header-inner {
+  padding-top: 0.8rem;
+  padding-bottom: 0.8rem;
+}
+
+.app-shell .workspace-nav-wrap {
+  box-shadow: none;
+  border-bottom-color: #d5e3e4;
+}
+
+.app-shell .nav-tab {
+  border-bottom-width: 2px;
+}
+
+.app-shell .nav-tab.is-active {
+  color: #075e58;
+  border-bottom-color: #0f766e;
+}
+
+.courses-panel .card-header,
+.new-course-panel .card-header {
+  align-items: flex-start;
+  margin-bottom: 1.75rem;
+}
+
+.courses-panel .card-title,
+.new-course-panel .card-title {
+  font-size: clamp(1.45rem, 2vw, 1.85rem);
+  letter-spacing: -0.035em;
+}
+
+.courses-panel .card-subtitle,
+.new-course-panel .card-subtitle {
+  margin-top: 0.5rem;
+  font-size: 1rem;
+}
+
+.courses-panel .courses-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  gap: 1.25rem;
+}
+
+.courses-panel .course-card {
+  padding: 1.4rem;
+  gap: 1.25rem;
+  border-color: #d5e3e4;
+  box-shadow: none;
+}
+
+.courses-panel .course-card.is-selected {
+  border-color: var(--bg-teal);
+  background: #f5fbf9;
+  box-shadow: inset 0 3px 0 var(--bg-teal);
+}
+
+.courses-panel .course-card-name {
+  margin-top: 0.7rem;
+  font-size: 1.3rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.courses-panel .course-card-meta {
+  margin: 0.55rem 0 0;
+}
+
+.courses-panel .course-summary {
+  border-top: 1px solid #d5e3e4;
+  padding: 1rem 0 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 0.9rem;
+}
+
+.course-summary-label {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.courses-panel .course-summary strong {
+  font-size: 1rem;
+}
+
+.courses-panel .course-card-actions {
+  border-top: 1px solid #d5e3e4;
+  padding-top: 1rem;
+}
+
+.card.new-course-panel {
+  max-width: 760px;
+}
+
+.new-course-required {
+  margin: 1rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.new-course-panel .form-stack {
+  gap: 1.25rem;
+}
+
+.new-course-panel .form-input,
+.new-course-panel .form-textarea {
+  min-height: 48px;
+}
+
+@media (max-width: 640px) {
+  .app-header-inner,
+  .workspace-nav-inner,
+  .app-main {
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .header-actions {
+    min-width: 0;
+  }
+
+  .user-pill--account {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .nav-tabs {
+    width: 100%;
+  }
+
+  .nav-tab {
+    min-height: 44px;
+    padding: 0.7rem 0.65rem;
+  }
+
+  .courses-panel,
+  .new-course-panel {
+    padding: 1.2rem;
+  }
+
+  .new-course-panel .form-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .courses-panel .btn,
+  .new-course-panel .btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .courses-panel .course-card {
+    transition: none;
+  }
+  .courses-panel .course-card:hover {
+    transform: none;
+  }
+}
+
+/* Functional workspaces keep their information visible while sharing a calmer hierarchy. */
+.syllabus-workspace > .card,
+.availability-workflow,
+.planning-workspace > .card {
+  border-color: #d5e3e4;
+  box-shadow: 0 2px 12px rgba(15, 41, 66, 0.04);
+}
+
+.syllabus-workspace > .card > .card-header,
+.availability-workflow > .card-header,
+.planning-workspace > .card > .card-header {
+  align-items: flex-start;
+  margin-bottom: 1.5rem;
+}
+
+.syllabus-workspace > .card > .card-header .card-title,
+.availability-workflow > .card-header .card-title,
+.planning-workspace > .card > .card-header .card-title {
+  font-size: clamp(1.4rem, 2vw, 1.8rem);
+  letter-spacing: -0.03em;
+}
+
+.syllabus-workspace .activity-card {
+  border-color: #d5e3e4;
+  box-shadow: none;
+  padding: 1.25rem;
+}
+
+.syllabus-workspace .activity-title {
+  font-size: 1.1rem;
+}
+
+.syllabus-workspace .activity-meta {
+  gap: 0.5rem 1.5rem;
+  line-height: 1.6;
+}
+
+.syllabus-workspace .activity-evidence summary {
+  font-weight: 600;
+  padding: 0.25rem 0;
+}
+
+.availability-workflow .study-editor,
+.planning-workspace .study-period-check {
+  border-color: #d5e3e4;
+  background: #f5faf9;
+}
+
+.availability-workflow .study-editor {
+  padding: 1.25rem;
+}
+
+.availability-workflow .availability-suggestion {
+  border-left: 3px solid var(--bg-teal);
+}
+
+.planning-workspace .calendar-stat {
+  background: #f5faf9;
+  border-color: #d5e3e4;
+}
+
+.planning-workspace .calendar-stat-value {
+  font-size: 1.25rem;
+}
+
+.planning-workspace .calendar-today {
+  border-color: #b9d8d2;
+}
+
+@media (max-width: 640px) {
+  .syllabus-workspace > .card,
+  .availability-workflow,
+  .planning-workspace > .card {
+    padding: 1.2rem;
+  }
+
+  .syllabus-workspace .activity-card {
+    padding: 1rem;
+  }
+
+  .syllabus-workspace .btn,
+  .availability-workflow .btn,
+  .planning-workspace .btn {
+    min-height: 44px;
+  }
+}
+
 *,
 *::before,
 *::after {

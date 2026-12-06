@@ -53,13 +53,13 @@ export function CoursesSection({
   }
 
   return (
-    <div className="panel-grid">
-      <div className="card">
+    <div className="panel-grid courses-workspace">
+      <div className="card courses-panel">
         <div className="card-header">
           <div>
             <h2 className="card-title">Mis cursos</h2>
             <p className="card-subtitle">
-              Selecciona un curso activo para gestionar su sílabo y cronograma.
+              Gestiona tus cursos y continúa donde lo dejaste.
             </p>
           </div>
           <div className="btn-row">
@@ -139,7 +139,7 @@ export function CoursesSection({
                   <CourseSyllabusSummary token={token} courseId={course.id} visible={visible}
                     refreshVersion={refreshVersion} onOpen={(tab) => onOpenCourse(course.id, tab)} />
 
-                  <div className="btn-row">
+                  <div className="btn-row course-card-actions">
                     <button
                       type="button"
                       className={`btn btn-sm ${

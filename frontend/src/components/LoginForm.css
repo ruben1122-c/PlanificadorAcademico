@@ -5,6 +5,38 @@
   background-color: var(--bg-page);
 }
 
+/* Keep the sign-in form prominent and align it with the workspace palette. */
+.auth-shell .auth-brand-panel {
+  background: #102c43;
+}
+
+.auth-shell .auth-highlight-item {
+  padding: 0.9rem 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 0;
+  background: transparent;
+}
+
+.auth-shell .auth-highlight-desc {
+  font-size: 0.9rem;
+}
+
+.auth-shell .auth-editorial-title {
+  font-size: clamp(2rem, 3vw, 2.8rem);
+  line-height: 1.12;
+}
+
+.auth-shell .auth-input {
+  min-height: 48px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-shell .auth-card-wrap {
+    animation: none;
+  }
+}
+
 /* Left Editorial Panel (Desktop) */
 .auth-brand-panel {
   position: relative;

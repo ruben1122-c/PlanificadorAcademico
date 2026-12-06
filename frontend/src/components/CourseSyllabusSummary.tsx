@@ -99,8 +99,9 @@ export function CourseSyllabusSummary({ token, courseId, visible, refreshVersion
     }
   }
   return <div className={`course-summary course-summary--${tone}`}>
+    <span className="course-summary-label">Estado del sílabo</span>
     <strong>{label}</strong>
     {detail && <span>{detail}</span>}
-    <button type="button" className="btn btn-secondary btn-sm" onClick={() => onOpen(target)}>{action}</button>
+    <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpen(target)}>{action}</button>
   </div>;
 }

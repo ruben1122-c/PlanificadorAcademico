@@ -51,13 +51,14 @@ export function NewCourseSection({
   }
 
   return (
-    <div className="card card--narrow">
+    <div className="card card--narrow new-course-panel">
       <div className="card-header">
         <div>
           <h2 className="card-title">Nuevo curso</h2>
           <p className="card-subtitle">
             Registra una asignatura para comenzar a extraer sus actividades.
           </p>
+          <p className="new-course-required">Los campos marcados con * son obligatorios.</p>
         </div>
       </div>
 

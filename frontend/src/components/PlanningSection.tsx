@@ -263,7 +263,7 @@ export function PlanningSection({
   );
 
   return (
-    <div className="panel-grid">
+    <div className="panel-grid planning-workspace">
       {studyPlan && planPanel}
       <div className="card study-workflow">
         <div className="card-header">

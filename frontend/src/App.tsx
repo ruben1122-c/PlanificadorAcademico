@@ -284,6 +284,7 @@ export function App() {
 
   return (
     <div className="app-shell">
+      <a className="workspace-skip-link" href="#contenido">Ir al contenido</a>
       <header className="app-header">
         <div className="app-header-inner">
           <div className="app-brand">
@@ -424,7 +425,7 @@ export function App() {
             </div>
           </div>
 
-          <main className="app-main">
+          <main className="app-main" id="contenido" tabIndex={-1}>
             {(unavailableCourse || activeTab === "not-found") && (
               <div className="card empty-state">
                 <h2 className="card-title">{unavailableCourse ? "Curso no disponible" : "Página no disponible"}</h2>

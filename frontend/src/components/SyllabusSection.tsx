@@ -367,7 +367,7 @@ export function SyllabusSection({
   }
 
   return (
-    <div className="panel-grid">
+    <div className="panel-grid syllabus-workspace">
       <div className="card">
         <div className="card-header">
           <div>

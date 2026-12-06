@@ -289,8 +289,8 @@ export function LoginForm({
         <div className="auth-editorial-body">
           <p className="auth-editorial-title">
             {registering
-              ? "Empieza a organizar tu ciclo con claridad"
-              : "Convierte tus sílabos en un cronograma de estudio realista"}
+              ? "Organiza tus cursos y tu tiempo de estudio"
+              : "De tus sílabos a tu plan de estudio"}
           </p>
           <p className="auth-editorial-copy">
             {registering
