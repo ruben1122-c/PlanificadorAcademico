@@ -31,6 +31,7 @@
 .study-grid-disclosure[open] .study-time-picker { margin-top: 0.65rem; }
 
 .availability-workflow { min-width: 0; }
+.availability-workflow .availability-suggestion { margin-bottom: 1rem; }
 .availability-workflow .study-week--availability { margin-bottom: 0.5rem; }
 .availability-workflow .study-week-day { min-height: 5rem; }
 .availability-workflow .study-week-count {

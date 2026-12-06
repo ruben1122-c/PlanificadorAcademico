@@ -7,6 +7,7 @@ import {
 } from "../utils/studyDates";
 import { StudyTimePicker } from "./StudyTimePicker";
 import { StudyWeek } from "./StudyWeek";
+import type { SuggestedStudyPeriod } from "../hooks/useSuggestedStudyPeriod";
 import "./StudyWorkflow.css";
 
 interface AvailabilitySectionProps {
@@ -14,6 +15,7 @@ interface AvailabilitySectionProps {
   windows: AvailabilityWindow[] | null;
   onAvailabilityChange: (windows: AvailabilityWindow[]) => void;
   onGoToSchedule?: () => void;
+  suggestedPeriod: { suggestion: SuggestedStudyPeriod | null; loading: boolean; error: string | null };
 }
 
 interface HourDraft {
@@ -106,7 +108,7 @@ function SavedHours({ windows, busy, onEdit, onRemove }: {
   );
 }
 
-export function AvailabilitySection({ token, windows, onAvailabilityChange, onGoToSchedule }: AvailabilitySectionProps) {
+export function AvailabilitySection({ token, windows, onAvailabilityChange, onGoToSchedule, suggestedPeriod }: AvailabilitySectionProps) {
   const [draft, setDraft] = useState<HourDraft>(freshDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
@@ -120,6 +122,15 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
   const [message, setMessage] = useState<string | null>(null);
   const startInput = useRef<HTMLInputElement>(null);
   const endWasChosen = useRef(false);
+  const initializedSuggestion = useRef<string | null>(null);
+  const userSelectedDay = useRef(false);
+
+  useEffect(() => {
+    const suggestion = suggestedPeriod.suggestion;
+    if (!suggestion || userSelectedDay.current || initializedSuggestion.current === suggestion.courseId || editingId || draft.start || draft.end) return;
+    initializedSuggestion.current = suggestion.courseId;
+    setDraft(freshDraft(suggestion.start));
+  }, [suggestedPeriod.suggestion, editingId, draft.start, draft.end]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -155,6 +166,7 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
   }
 
   function chooseDate(date: Date) {
+    userSelectedDay.current = true;
     const day = localDateValue(date);
     if (editingId && day !== draft.day) {
       setEditingId(null);
@@ -334,6 +346,17 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
       {!windows && !loadError && <p className="loading-state" role="status">Cargando tus horarios…</p>}
 
       {windows && <>
+        {suggestedPeriod.loading && <p role="status">Consultando fechas de las evaluaciones…</p>}
+        {suggestedPeriod.error && <p role="status">No se pudieron consultar las fechas sugeridas. Puedes elegir una fecha manualmente.</p>}
+        {!suggestedPeriod.loading && !suggestedPeriod.error && !suggestedPeriod.suggestion &&
+          <p className="card-subtitle">Para sugerir un período, confirma actividades con fecha y estimación en el curso activo.</p>}
+        {suggestedPeriod.suggestion && <div className="study-period-check availability-suggestion">
+          <p>Inicio sugerido: <strong>{localDayFormat.format(localDateFromValue(suggestedPeriod.suggestion.start))}</strong>.
+            Primera evaluación: {localDayFormat.format(localDateFromValue(suggestedPeriod.suggestion.first))}.
+            Última evaluación: {localDayFormat.format(localDateFromValue(suggestedPeriod.suggestion.end))}.</p>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={saving || editingId !== null}
+            onClick={() => chooseDate(localDateFromValue(suggestedPeriod.suggestion!.start))}>Ir al inicio sugerido</button>
+        </div>}
         <StudyWeek
           week={week} selectedDay={draft.day} onDayChange={chooseDate}
           onWeekChange={(newWeek) => chooseDate(shiftLocalDay(newWeek, (selectedDate.getDay() + 6) % 7))}

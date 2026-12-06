@@ -15,6 +15,7 @@ import { LoginForm } from "./components/LoginForm";
 import { NewCourseSection } from "./components/NewCourseSection";
 import { PlanningSection } from "./components/PlanningSection";
 import { SyllabusSection } from "./components/SyllabusSection";
+import { useSuggestedStudyPeriod } from "./hooks/useSuggestedStudyPeriod";
 import type { AvailabilityWindow, Course, LoginResponse, User } from "./types/api";
 import {
   coursesLocation, isCourseTab, loginLocation, readWorkspaceLocation,
@@ -170,6 +171,9 @@ export function App() {
   const activeCourse = useMemo(() =>
     courses.find((course) => course.id === requestedCourseId) ?? (courseScoped ? null : courses[0] ?? null),
     [courses, requestedCourseId, courseScoped],
+  );
+  const suggestedPeriod = useSuggestedStudyPeriod(
+    token, activeCourse?.id ?? null, activeTab === "availability" || activeTab === "schedule",
   );
   const unavailableCourse = courseScoped && coursesVerified && !activeCourse;
   const routeNeedsCourseLoad = courseScoped && !coursesVerified;
@@ -495,6 +499,7 @@ export function App() {
                 key={token}
                 token={token}
                 windows={savedAvailability}
+                suggestedPeriod={suggestedPeriod}
                 onAvailabilityChange={handleAvailabilityChange}
                 onGoToSchedule={activeCourse ? () => setActiveTab("schedule") : undefined}
               />
@@ -509,6 +514,7 @@ export function App() {
                 course={activeCourse}
                 visible={activeTab === "schedule" && !!activeCourse}
                 availability={savedAvailability}
+                suggestedPeriod={suggestedPeriod}
                 onGoToCourses={() => setActiveTab("courses")}
                 onGoToAvailability={() => setActiveTab("availability")}
                 onGoToSyllabus={() => setActiveTab("syllabus")}

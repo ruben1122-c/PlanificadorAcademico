@@ -18,12 +18,14 @@ import type {
 } from "../types/api";
 import { formatDuration, localDateFromValue, localDateValue, shiftLocalDay, weekStart } from "../utils/studyDates";
 import "./StudyWorkflow.css";
+import type { SuggestedStudyPeriod } from "../hooks/useSuggestedStudyPeriod";
 
 interface PlanningSectionProps {
   token: string;
   course: Course | null;
   visible: boolean;
   availability: AvailabilityWindow[] | null;
+  suggestedPeriod: { suggestion: SuggestedStudyPeriod | null; loading: boolean; error: string | null };
   onGoToCourses: () => void;
   onGoToAvailability: () => void;
   onGoToSyllabus: () => void;
@@ -46,6 +48,7 @@ export function PlanningSection({
   course,
   visible,
   availability,
+  suggestedPeriod,
   onGoToCourses,
   onGoToAvailability,
   onGoToSyllabus,
@@ -81,7 +84,9 @@ export function PlanningSection({
     ? {
       start: localDateValue(new Date(studyPlan.horizon_start)),
       end: localDateValue(new Date(Date.parse(studyPlan.horizon_end) - 1)),
-  } : periodForWeek(0);
+  } : suggestedPeriod.suggestion
+    ? { start: suggestedPeriod.suggestion.start, end: suggestedPeriod.suggestion.end }
+    : periodForWeek(0);
   const period = (courseId && periodByCourse[courseId]) || defaultPeriod;
   const startDate = localDateFromValue(period.start);
   const endDate = shiftLocalDay(localDateFromValue(period.end), 1);
@@ -322,6 +327,16 @@ export function PlanningSection({
         >
           <fieldset className="study-fields form-stack" disabled={generating}>
             <legend className="section-title">Período de estudio</legend>
+            {suggestedPeriod.loading && <p role="status">Consultando fechas de las evaluaciones…</p>}
+            {suggestedPeriod.error && <p role="status">No se pudieron consultar las fechas sugeridas. Puedes elegir el período manualmente.</p>}
+            {suggestedPeriod.suggestion && <div className="study-period-check">
+              <p>Primera evaluación: {localDateFromValue(suggestedPeriod.suggestion.first).toLocaleDateString("es-PE")}.
+                Período sugerido: {localDateFromValue(suggestedPeriod.suggestion.start).toLocaleDateString("es-PE")} al {localDateFromValue(suggestedPeriod.suggestion.end).toLocaleDateString("es-PE")}.</p>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
+                const suggestion = suggestedPeriod.suggestion;
+                if (suggestion) setPeriod({ start: suggestion.start, end: suggestion.end }, true);
+              }}>Usar período sugerido</button>
+            </div>}
             <div className="btn-row">
               {[
                 ...presets,
