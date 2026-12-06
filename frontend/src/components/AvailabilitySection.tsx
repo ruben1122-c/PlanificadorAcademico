@@ -7,7 +7,6 @@ import {
 } from "../utils/studyDates";
 import { StudyTimePicker } from "./StudyTimePicker";
 import { StudyWeek } from "./StudyWeek";
-import type { SuggestedStudyPeriod } from "../hooks/useSuggestedStudyPeriod";
 import type { StudyRequirement } from "../hooks/useStudyRequirements";
 import "./StudyWorkflow.css";
 
@@ -16,8 +15,7 @@ interface AvailabilitySectionProps {
   windows: AvailabilityWindow[] | null;
   onAvailabilityChange: (windows: AvailabilityWindow[]) => void;
   onGoToSchedule?: () => void;
-  suggestedPeriod: { suggestion: SuggestedStudyPeriod | null; loading: boolean; error: string | null };
-  studyRequirements: { requirements: StudyRequirement[] | null; completedWindows: { start: string; end: string }[]; error: boolean; retry: () => void };
+  studyRequirements: { requirements: StudyRequirement[] | null; dates: string[]; completedWindows: { start: string; end: string }[]; error: boolean; retry: () => void };
 }
 
 interface HourDraft {
@@ -110,7 +108,7 @@ function SavedHours({ windows, busy, onEdit, onRemove }: {
   );
 }
 
-export function AvailabilitySection({ token, windows, onAvailabilityChange, onGoToSchedule, suggestedPeriod, studyRequirements }: AvailabilitySectionProps) {
+export function AvailabilitySection({ token, windows, onAvailabilityChange, onGoToSchedule, studyRequirements }: AvailabilitySectionProps) {
   const [draft, setDraft] = useState<HourDraft>(freshDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
@@ -124,15 +122,16 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
   const [message, setMessage] = useState<string | null>(null);
   const startInput = useRef<HTMLInputElement>(null);
   const endWasChosen = useRef(false);
-  const initializedSuggestion = useRef<string | null>(null);
+  const initializedSuggestion = useRef(false);
   const userSelectedDay = useRef(false);
 
   useEffect(() => {
-    const suggestion = suggestedPeriod.suggestion;
-    if (!suggestion || userSelectedDay.current || initializedSuggestion.current === suggestion.courseId || editingId || draft.start || draft.end) return;
-    initializedSuggestion.current = suggestion.courseId;
-    setDraft(freshDraft(suggestion.start));
-  }, [suggestedPeriod.suggestion, editingId, draft.start, draft.end]);
+    const dates = studyRequirements.dates.map((value) => new Date(value))
+      .filter((date) => Number.isFinite(date.getTime())).sort((a, b) => a.getTime() - b.getTime());
+    if (!dates.length || userSelectedDay.current || initializedSuggestion.current || editingId || draft.start || draft.end) return;
+    initializedSuggestion.current = true;
+    setDraft(freshDraft(localDateValue(shiftLocalDay(dates[0], -7))));
+  }, [studyRequirements.dates, editingId, draft.start, draft.end]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -358,6 +357,11 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
     return missing > 0 ? [{ ...activity, missing: Math.ceil(missing / 60_000) }] : [];
   });
   const missingMinutes = missingRequirements.reduce((sum, item) => sum + item.missing, 0);
+  const evaluationDates = studyRequirements.dates.map((value) => new Date(value))
+    .filter((date) => Number.isFinite(date.getTime())).sort((a, b) => a.getTime() - b.getTime());
+  const firstEvaluation = evaluationDates[0];
+  const lastEvaluation = evaluationDates[evaluationDates.length - 1];
+  const suggestedStart = firstEvaluation ? shiftLocalDay(firstEvaluation, -7) : null;
   const recurrenceLabel = repeat
     ? `${WEEKDAYS.filter(({ id }) => repeatDays.includes(id)).map(({ name }) => name.toLowerCase()).join(" - ") || "Elige días"}${repeatUntil ? ` · hasta el ${new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "long" }).format(localDateFromValue(repeatUntil))}` : ""}`
     : localDayFormat.format(selectedDate);
@@ -403,6 +407,13 @@ export function AvailabilitySection({ token, windows, onAvailabilityChange, onGo
                 </details>
               </div> : <p>Tienes disponibilidad suficiente para tus actividades confirmadas.</p>}
         </div>
+        {suggestedStart && firstEvaluation && lastEvaluation && <div className="study-period-check availability-suggestion">
+          <p><strong>¿Cuándo empezar?</strong> Tu primera evaluación confirmada es el {localDayFormat.format(firstEvaluation)}.
+            Puedes registrar disponibilidad desde el {localDayFormat.format(suggestedStart)} o elegir otra fecha.</p>
+          <p>La última evaluación confirmada es el {localDayFormat.format(lastEvaluation)}; tú decides hasta cuándo guardar horarios.</p>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={saving || editingId !== null}
+            onClick={() => chooseDate(suggestedStart)}>Ir al inicio sugerido</button>
+        </div>}
         <StudyWeek
           week={week} selectedDay={draft.day} onDayChange={chooseDate}
           onWeekChange={(newWeek) => chooseDate(shiftLocalDay(newWeek, (selectedDate.getDay() + 6) % 7))}
